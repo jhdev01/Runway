@@ -1202,6 +1202,15 @@ export function LiveView() {
                       >
                         ▶ Start Post-Service
                       </button>
+                      {postPlaylists.length > 1 && (
+                        <button
+                          type="button"
+                          className="post-ready-change"
+                          onClick={(e) => { e.stopPropagation(); setPostPickerOpen(true); }}
+                        >
+                          Change playlist
+                        </button>
+                      )}
                     </>
                   ) : (
                     <div className="post-ready-hint">
@@ -1342,7 +1351,7 @@ export function LiveView() {
 
         {/* Auto-start status */}
         <section className={`auto-start ${armError ? 'has-warning' : ''}`}>
-          <div className={`auto-start-indicator ${anyMusicPlaying ? '' : 'idle'}`} />
+          <div className={`auto-start-indicator ${anyMusicPlaying ? '' : isArmed ? 'armed' : 'idle'}`} />
           <div className="auto-start-text">
             {anyMusicPlaying ? (
               <>
@@ -1358,7 +1367,7 @@ export function LiveView() {
                 <div><strong>{isArmed ? 'Armed' : 'Idle'}</strong> <span>· {isArmed ? (currentRunway?.spotify ? `${currentRunway.spotify.segments.length} Spotify songs planned` : `${currentRunway?.trackIds.length} tracks loaded`) : 'no music playing'}</span></div>
                 <div className="auto-start-detail">
                   {isArmed && currentRunway
-                    ? `Fires at ${new Date(currentRunway.musicStartMs).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
+                    ? `Music starts at ${new Date(currentRunway.musicStartMs).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
                     : activeService
                       ? `Music starts about ${Math.round(activeService.autoStartTargetSec / 60)} min before service`
                       : 'Add a service in Schedule to turn on auto-start'}

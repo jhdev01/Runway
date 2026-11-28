@@ -2941,3 +2941,32 @@
 /* A press of Stop All: one soft pulse instead of six fast flashes. */
 .action-btn.panic.flashing { animation: panic-press 0.6s ease-out 1; }
 @keyframes panic-press { 0% { box-shadow: 0 0 0 0 rgba(244, 63, 94, 0.7); } 100% { box-shadow: 0 0 0 14px rgba(244, 63, 94, 0); } }
+
+/* ── Live leftovers ── */
+/* Status card */
+.auto-start { border-radius: 14px; padding: 12px 18px; gap: 14px; }
+.auto-start-indicator { width: 10px; height: 10px; }
+.auto-start-indicator.armed { background: var(--accent-bright); box-shadow: 0 0 0 4px rgba(59, 160, 230, 0.16); animation: none; }
+.auto-start-text strong { font-family: var(--font-display); font-weight: 800; }
+
+/* Not-armed banner */
+.not-armed-banner { border-radius: 14px; padding: 14px 18px; }
+.not-armed-title { font-family: var(--font-display); font-weight: 800; }
+.not-armed-arm { border-radius: 10px !important; text-transform: none !important; letter-spacing: 0 !important; font-family: var(--font-ui) !important; font-weight: 800 !important; font-size: 14.5px !important; background: #e11d48 !important; color: #fff !important; border-color: #e11d48 !important; padding: 10px 18px !important; }
+.not-armed-arm:hover { background: #f43f5e !important; }
+
+/* Post-service ready */
+.post-ready-eyebrow { font-family: var(--font-ui); font-weight: 700; color: var(--accent-bright); }
+.post-ready-name { font-family: var(--font-display); font-weight: 800; font-size: 30px; letter-spacing: -0.02em; }
+.post-ready-cta { border-radius: 12px !important; font-weight: 800 !important; padding: 12px 26px !important; }
+.post-ready-change { margin-top: 8px; border: none; background: none; color: var(--text-dim); font-size: 13px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.post-ready-change:hover { color: var(--text); }
+
+/* Strip view tiles */
+.timeline-segment { border-radius: 12px; }
+.tl-seg-name { font-family: var(--font-ui); font-weight: 600; }
+.tl-seg-artist, .tl-seg-meta { font-family: var(--font-ui); }
+.tl-seg-key { border-radius: 6px; font-family: 'IBM Plex Mono', monospace; }
+
+/* Top strip pills */
+.service-header-status.scheduled { background: #1c1f25; color: var(--text-dim); }
