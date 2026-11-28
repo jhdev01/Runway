@@ -7,6 +7,7 @@ import type { PpTimer } from '../lib/proPresenterClient';
 import { PpItemPicker } from '../components/PpItemPicker';
 import { ALL_KEYS } from '@shared/music';
 import { Toggle } from '../components/Toggle';
+import { ActionTimelinePreview } from '../components/ActionTimelinePreview';
 import {
   ACTION_META,
   ANCHOR_DIRECTION_LABEL,
@@ -170,6 +171,8 @@ export function ActionsView() {
                 Applied to: {linkedPlaylists.map(p => p.name).join(', ')}
               </div>
             )}
+
+            <ActionTimelinePreview actions={sortedActions} sequenceAnchor={selected.anchor} />
 
             <div className="actions-rows">
               {sortedActions.map(a => (

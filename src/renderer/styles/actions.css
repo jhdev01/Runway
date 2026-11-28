@@ -729,3 +729,25 @@
 .actions-add-action-btn:focus-visible { outline: 2px solid var(--accent-bright); outline-offset: 2px; }
 .actions-sidebar-name { font-size: 15px; }
 .actions-sidebar-row.active, .actions-sidebar-item.active { border-radius: 10px; }
+
+/* Timeline preview at the top of a sequence */
+.atl { background: var(--bg-elev); border: 1px solid var(--border); border-radius: 16px; padding: 46px 22px 54px; margin-bottom: 14px; }
+.atl-zones { position: relative; display: flex; height: 34px; }
+.atl-zone { height: 100%; display: flex; align-items: center; padding: 0 12px; font-size: 12.5px; font-weight: 700; white-space: nowrap; overflow: hidden; }
+.atl-zone.pre { background: #16191e; border-radius: 9px 0 0 9px; }
+.atl-zone.music { background: var(--accent-dim); color: #cfe6f7; }
+.atl-zone.after { background: #20252c; color: var(--text-dim); border-radius: 0 9px 9px 0; }
+.atl-mark { position: absolute; top: -8px; bottom: -8px; width: 2px; background: #ffffff; opacity: 0.7; transform: translateX(-1px); }
+.atl-mark.service { background: #4ade80; opacity: 1; }
+.atl-mark span { position: absolute; bottom: -24px; left: 50%; transform: translateX(-50%); font-size: 11.5px; font-weight: 600; color: var(--text-dim); white-space: nowrap; }
+.atl-mark.service span { color: #4ade80; }
+.atl-pin { position: absolute; top: -40px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 3px; max-width: 160px; z-index: 1; }
+.atl-pin.row-1 { top: -22px; }
+.atl-pin::after { content: ''; position: absolute; top: 22px; width: 2px; height: 30px; background: var(--tone); opacity: 0.8; }
+.atl-pin.row-1::after { height: 12px; top: 22px; }
+.atl-pin i { font-style: normal; width: 22px; height: 22px; border-radius: 7px; display: grid; place-items: center; font-size: 12px; color: var(--tone); background: color-mix(in srgb, var(--tone) 22%, #121418); border: 1px solid color-mix(in srgb, var(--tone) 60%, transparent); }
+.atl-pin span { position: absolute; top: -18px; font-size: 11px; font-weight: 600; color: var(--text); white-space: nowrap; max-width: 160px; overflow: hidden; text-overflow: ellipsis; background: rgba(18,20,24,0.9); padding: 0 4px; border-radius: 4px; }
+.atl-pin.row-1 span { display: none; }
+.atl-pin:hover span { display: block; z-index: 2; }
+.atl-pin.off { opacity: 0.4; }
+.atl-empty { margin-top: 34px; font-size: 13px; color: var(--text-faint); text-align: center; }
