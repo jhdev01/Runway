@@ -985,3 +985,32 @@ button.svc-a-time:hover { border-color: var(--border-bright); background: var(--
 input.svc-a-name { display: block; width: 100%; background: none; border: 1px solid transparent; border-radius: 8px; padding: 2px 8px; margin: 2px -9px 0; font-size: 14px; color: var(--text-dim); font-family: var(--font-ui); }
 input.svc-a-name:hover { border-color: var(--border); }
 input.svc-a-name:focus { outline: none; border-color: var(--accent); color: var(--text); background: var(--bg); }
+
+/* ── Weekly pattern editor, new look ── */
+.pattern-card { border-radius: 16px; padding: 16px; gap: 18px; background: var(--bg-elev); }
+.pattern-day { border-radius: 10px; padding: 9px 12px; font-size: 14.5px; }
+.pattern-day.active { background: #1c2a3d; color: #fff; font-weight: 600; }
+.pattern-day-count { font-family: var(--font-ui); font-size: 11.5px; font-weight: 700; min-width: 22px; height: 20px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; background: #1c1f25; color: var(--text-faint); }
+.pattern-day.active .pattern-day-count { background: var(--accent); color: #fff; }
+.pattern-services { gap: 8px; }
+.pattern-service-row { border-radius: 12px; padding: 8px 10px 8px 12px; background: var(--bg-elev-2); }
+.pattern-service-row.pattern-service-collapsed { grid-template-columns: 24px 170px minmax(0, 1fr) 36px 36px; }
+.pattern-cell-check input { width: 17px; height: 17px; accent-color: var(--accent); }
+.pattern-service-row .service-when-field { border-radius: 10px; background: #0d0f12; padding: 6px 10px; }
+.pattern-service-row .service-when-tag { display: none; }
+.pattern-service-row .pattern-service-time { font-family: var(--font-display); font-size: 18px; font-weight: 800; color-scheme: dark; }
+.pattern-name-input { font-family: var(--font-ui) !important; font-size: 15px !important; font-weight: 600 !important; border-radius: 10px !important; background: transparent !important; border: 1px solid transparent !important; }
+.pattern-name-input:hover { border-color: var(--border) !important; }
+.pattern-name-input:focus { border-color: var(--accent) !important; background: #0d0f12 !important; }
+.pattern-cell-gear { width: 36px; height: 36px; border-radius: 10px; font-size: 17px; }
+.pattern-cell-gear > span { font-size: 17px; }
+.pattern-service-remove { width: 36px !important; height: 36px !important; border-radius: 10px !important; background: transparent !important; border: 1px solid var(--border) !important; color: var(--text-faint) !important; font-size: 17px !important; }
+.pattern-service-remove:hover { color: #f87171 !important; border-color: rgba(248, 113, 113, 0.5) !important; }
+.pattern-add-service { border-radius: 12px; font-weight: 600; }
+.sched-pattern-section .sched-section-header select { border-radius: 10px; height: 38px; }
+
+/* Service settings modal also reuses .service-when-* */
+.service-when-tag { font-family: var(--font-ui); letter-spacing: 0.06em; }
+.sched-hour span { font-family: var(--font-ui); font-size: 12px; font-weight: 600; }
+.sched-day-key { display: inline-flex; min-width: 28px; height: 22px; padding: 0 7px; align-items: center; justify-content: center; border-radius: 6px; font-family: 'IBM Plex Mono', monospace; font-size: 12px; font-weight: 700; }
+.sched-block-group { border-radius: 12px; }

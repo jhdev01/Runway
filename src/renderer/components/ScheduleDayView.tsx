@@ -2,6 +2,8 @@ import React, { useMemo, useState } from 'react';
 import { useAppStore } from '../state/store';
 import { todayISO, formatTime12h, parseTime } from '../lib/format';
 import { resolveServiceFirstSongKey } from '@shared/types';
+import type { KeyName } from '@shared/types';
+import { keyColor, displayKey } from '@shared/music';
 import type { ServiceInstance } from '@shared/types';
 
 /**
@@ -30,6 +32,7 @@ export function ScheduleDayView({ onEdit }: { onEdit: (serviceId: string) => voi
   const services = useAppStore(s => s.config.services);
   const playlists = useAppStore(s => s.config.playlists);
   const actionSequences = useAppStore(s => s.config.actionSequences ?? []);
+  const keyMode = useAppStore(s => s.config.defaults.keyDisplayMode ?? 'sharp');
   const today = todayISO();
   const [date, setDate] = useState(() => {
     // Open on the first day from today that has a service.
@@ -124,16 +127,23 @@ export function ScheduleDayView({ onEdit }: { onEdit: (serviceId: string) => voi
           <aside className="sched-day-detail">
             <div className="sched-day-detail-eyebrow">Selected</div>
             <div className="sched-day-detail-title">{sel.name || 'Service'} · {formatTime12h(parseTime(sel.startTime))}</div>
-            {[
-              ['Music starts', clock(dateAt(sel.date, sel.startTime) - sel.autoStartTargetSec * 1000)],
-              ['Pre-service', musicName(sel)],
-              ['Land in key', resolveServiceFirstSongKey(sel, services).value ?? 'Auto'],
-              ['Post-service', postName(sel)],
-              ['Post-service actions', actionSequences.find(a => a.id === sel.postActionSequenceIdOverride)?.name ?? 'From the playlist'],
-              ['Status', sel.status],
-            ].map(([k, v]) => (
-              <div key={k} className="sched-day-detail-row"><span>{k}</span><strong>{v}</strong></div>
-            ))}
+            {(() => {
+              const k = resolveServiceFirstSongKey(sel, services).value as KeyName | undefined;
+              const st = sel.status === 'queued' ? 'Armed' : sel.status === 'live' ? 'Live' : sel.status === 'completed' ? 'Done' : 'Scheduled';
+              const rows: [string, React.ReactNode][] = [
+                ['Music starts', clock(dateAt(sel.date, sel.startTime) - sel.autoStartTargetSec * 1000)],
+                ['Pre-service', musicName(sel)],
+                ['Land in key', k
+                  ? <span className="sched-day-key" style={{ background: keyColor(k).bg, color: keyColor(k).fg }}>{displayKey(k, keyMode)}</span>
+                  : 'Auto'],
+                ['Post-service', postName(sel)],
+                ['Post-service actions', actionSequences.find(a => a.id === sel.postActionSequenceIdOverride)?.name ?? 'From the playlist'],
+                ['Status', <span className={`svc-a-pill ${sel.status}`}>{st}</span>],
+              ];
+              return rows.map(([label, v]) => (
+                <div key={label} className="sched-day-detail-row"><span>{label}</span><strong>{v}</strong></div>
+              ));
+            })()}
             <button type="button" className="btn-primary" onClick={() => onEdit(sel.id)}>Edit this service</button>
           </aside>
         )}
