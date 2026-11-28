@@ -1131,3 +1131,25 @@
 .pp-cue-item { min-width: 0; }
 @media (max-width: 1150px) { .pp-cue-head { display: none; } .pp-cue { grid-template-columns: 1fr 1fr; } .pp-cue-moment { grid-column: 1 / -1; } }
 .pp-cue.tone-disarm .pp-cue-icon { font-size: 11px; }
+
+/* ── Settings leftovers: labels and values in the normal font ── */
+.settings-field-label, .pp-label, .settings-page th, .bus-routing-head, .routing-head {
+  font-family: var(--font-ui) !important;
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.01em !important;
+  text-transform: none !important;
+  color: var(--text-dim) !important;
+}
+.settings-field-value, .settings-page .mono, .settings-page code { font-family: var(--font-ui); }
+.settings-page input[type="text"], .settings-page input[type="number"], .settings-page input[type="password"], .settings-page input[type="time"], .settings-page select {
+  border-radius: 10px; font-family: var(--font-ui);
+}
+.settings-page details > summary { font-family: var(--font-ui); text-transform: none; letter-spacing: 0; font-size: 14px; font-weight: 700; color: var(--text); }
+.settings-field { border-radius: 12px; }
+.routing-table { border-radius: 12px; overflow: hidden; }
+.routing-row.header > * { font-family: var(--font-ui) !important; text-transform: none !important; letter-spacing: 0 !important; font-size: 12.5px !important; font-weight: 600; color: var(--text-dim); }
+.routing-bus-name { font-weight: 700; }
+.device-meta { font-family: var(--font-ui) !important; }
+.rotary-knob-label, .rotary-knob-value { font-family: var(--font-ui) !important; letter-spacing: 0 !important; text-transform: none !important; }
+.pad-level-label { font-family: var(--font-ui) !important; text-transform: none !important; letter-spacing: 0 !important; font-size: 12.5px !important; color: var(--text-dim) !important; font-weight: 600 !important; }

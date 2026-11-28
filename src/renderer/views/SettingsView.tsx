@@ -229,7 +229,7 @@ function AudioSettings() {
               </select>
               <div
                 style={{
-                  fontFamily: 'IBM Plex Mono, monospace',
+                  fontFamily: 'var(--font-ui)', fontVariantNumeric: 'tabular-nums',
                   fontSize: 14,
                   color: 'var(--text-faint)',
                 }}
@@ -237,7 +237,7 @@ function AudioSettings() {
               >
                 1-2 (stereo)
               </div>
-              <div style={{ fontFamily: 'IBM Plex Mono, monospace', fontSize: 14, color: 'var(--text-dim)' }}>
+              <div style={{ fontFamily: 'var(--font-ui)', fontVariantNumeric: 'tabular-nums', fontSize: 14, color: 'var(--text-dim)' }}>
                 {bus.gainDb >= 0 ? '+' : ''}{bus.gainDb.toFixed(1)} dB
               </div>
             </div>
@@ -2502,7 +2502,7 @@ function RemoteSettings() {
                       display: 'flex',
                       alignItems: 'center',
                       gap: 8,
-                      fontFamily: 'IBM Plex Mono, monospace',
+                      fontFamily: 'var(--font-ui)',
                       fontSize: 15,
                       color: isStable ? 'var(--accent-bright)' : 'var(--text-dim)',
                       padding: '6px 10px',
@@ -2518,8 +2518,7 @@ function RemoteSettings() {
                           fontSize: 9,
                           fontFamily: 'inherit',
                           fontWeight: 700,
-                          letterSpacing: 0.08,
-                          textTransform: 'uppercase',
+                          
                           color: 'var(--bg)',
                           background: 'var(--accent-bright)',
                           padding: '2px 6px',
@@ -2539,7 +2538,7 @@ function RemoteSettings() {
 
             <div style={{ marginTop: 20, display: 'flex', gap: 16, alignItems: 'flex-start', flexWrap: 'wrap' }}>
               <label style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 280 }}>
-                <span style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.06, color: 'var(--text-faint)', fontWeight: 600 }}>
+                <span style={{ fontSize: 12.5, color: 'var(--text-dim)', fontWeight: 600 }}>
                   Network interface
                   <InfoTip>If this Mac is on more than one network (Wi-Fi, Ethernet, VPN), pick the one your phone uses.</InfoTip>
                 </span>
@@ -2578,7 +2577,7 @@ function RemoteSettings() {
 
               </label>
               <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                <span style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.06, color: 'var(--text-faint)', fontWeight: 600 }}>
+                <span style={{ fontSize: 12.5, color: 'var(--text-dim)', fontWeight: 600 }}>
                   Port
                   <InfoTip>Default 7811. Only change it if another app uses that port.</InfoTip>
                 </span>
@@ -2616,7 +2615,7 @@ function RemoteSettings() {
               gap: 6,
             }}>
               <img src={qrDataUrl} alt="QR code for remote URL" style={{ width: 220, height: 220, display: 'block' }} />
-              <span style={{ fontSize: 11, color: 'var(--text-faint)', letterSpacing: 0.06, textTransform: 'uppercase' }}>
+              <span style={{ fontSize: 12, color: 'var(--text-faint)' }}>
                 Scan with Camera
               </span>
             </div>
@@ -2628,7 +2627,7 @@ function RemoteSettings() {
         <div className="settings-section-title">Security<InfoTip>The PIN is needed to control Runway from a phone (Arm, Stop All, Shuffle, Start Post-Service, etc.). Watching the timer doesn't need it. After 5 wrong tries, that phone is locked out for 30 seconds.</InfoTip></div>
         <div style={{ display: 'flex', gap: 24, marginTop: 16, flexWrap: 'wrap' }}>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <span style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.06, color: 'var(--text-faint)', fontWeight: 600 }}>
+            <span style={{ fontSize: 12.5, color: 'var(--text-dim)', fontWeight: 600 }}>
               4-digit PIN
             </span>
             <input
@@ -2663,7 +2662,7 @@ function RemoteSettings() {
             />
           </label>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <span style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.06, color: 'var(--text-faint)', fontWeight: 600 }}>
+            <span style={{ fontSize: 12.5, color: 'var(--text-dim)', fontWeight: 600 }}>
               Auto-relock idle (sec, 0 = off)
             </span>
             <input
@@ -3433,7 +3432,7 @@ function AboutSection() {
             band. It takes MIDI cues from ProPresenter and plays through your audio
             interface.
           </div>
-          <div style={{ marginTop: 16, fontFamily: 'IBM Plex Mono, monospace', fontSize: 14, color: 'var(--text-faint)' }}>
+          <div style={{ marginTop: 16, fontSize: 14, color: 'var(--text-dim)', fontWeight: 600 }}>
             v{__APP_VERSION__} · macOS · pre-release
           </div>
           <div style={{ marginTop: 14 }}>
@@ -3633,12 +3632,11 @@ function PlanningCenterSettings() {
       <section className="settings-section">
         <div className="settings-section-title">Planning Center<InfoTip>Sets the pad key from the first song in your Planning Center plan, so it's right even when nobody sets it by hand.</InfoTip></div>
 
-        <div className="settings-field" style={{ marginTop: 12 }}>
-          <div className="settings-field-label">Auto-set key from Planning Center</div>
-          <div className="settings-field-control">
-            <Toggle checked={cfg.enabled} onChange={v => patch({ enabled: v })} />
-          </div>
-        </div>
+        <SettingRow
+          label="Set the key from Planning Center"
+          sub="Uses the first song in each service's plan"
+          control={<Toggle checked={cfg.enabled} ariaLabel="Set the key from Planning Center" onChange={v => patch({ enabled: v })} />}
+        />
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 16, opacity: cfg.enabled ? 1 : 0.55 }}>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
