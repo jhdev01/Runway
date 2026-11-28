@@ -464,3 +464,84 @@ input[type="checkbox"]:disabled { opacity: 0.4; cursor: default; }
 .btn-primary, .btn-secondary { border-radius: 9px; padding: 8px 14px; font-weight: 600; }
 .btn-secondary { background: var(--bg-elev-2); color: #d5dae1; }
 input, select, textarea { border-radius: 9px; }
+
+/* ═════ New look: pop-ups (all dialogs share this) ═════ */
+.settings-modal-backdrop, .key-modal-backdrop, .pp-modal-backdrop, .actions-examples-backdrop {
+  background: rgba(4, 5, 7, 0.72) !important;
+  backdrop-filter: blur(6px);
+}
+.settings-modal, .key-modal, .pp-modal, .mt-modal, .actions-examples-modal, .library-keytest-modal {
+  background: var(--bg-elev) !important;
+  border: 1px solid var(--border-bright) !important;
+  border-radius: 18px !important;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6) !important;
+}
+.settings-modal-header, .pp-modal-header, .mt-modal-head { padding: 20px 24px 16px !important; }
+.settings-modal-title, .pp-modal-title, .key-modal-title, .actions-examples-header h2 {
+  font-family: var(--font-display) !important;
+  font-size: 21px !important;
+  font-weight: 800 !important;
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+.settings-modal-sub, .pp-modal-sub, .mt-modal-sub { font-family: var(--font-ui) !important; font-size: 13.5px !important; color: var(--text-dim) !important; }
+.settings-modal-close, .pp-modal-close, .mt-modal-x, .actions-examples-close {
+  width: 34px; height: 34px; border-radius: 10px !important;
+  border: 1px solid var(--border) !important; background: var(--bg-elev-2) !important; color: var(--text-dim) !important;
+}
+
+/* Fields inside pop-ups: readable labels, normal font */
+.service-field-label, .pp-modal-section-title, .key-modal-section-label {
+  font-family: var(--font-ui) !important;
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.01em !important;
+  text-transform: none !important;
+  color: var(--text-dim) !important;
+}
+.service-field-control, .service-field .select, .select,
+.settings-modal input, .settings-modal select, .pp-modal select, .pp-modal input {
+  font-family: var(--font-ui) !important;
+  font-size: 14px !important;
+  border-radius: 10px !important;
+}
+.service-field-control, .service-field .select { height: 40px !important; background: #0d0f12 !important; border-color: var(--border-bright) !important; }
+.settings-modal .settings-modal-body { padding: 18px 24px 24px !important; gap: 16px 18px !important; }
+.settings-modal input[type="date"], .settings-modal input[type="time"], .settings-modal input[type="text"] { height: 40px; background: #0d0f12; color-scheme: dark; }
+
+/* Key picker */
+.key-modal { padding: 22px 24px !important; }
+.key-modal-key { border-radius: 10px !important; font-family: var(--font-display) !important; font-weight: 800 !important; }
+.key-modal-key-alt { font-family: var(--font-ui) !important; }
+.key-modal-actions button { border-radius: 10px; }
+
+/* ProPresenter per-service: triggers as rows, not boxes in boxes */
+.pp-modal-body { padding: 4px 24px 18px !important; }
+.pp-modal .pp-card { background: transparent !important; border: none !important; border-top: 1px solid var(--border) !important; border-radius: 0 !important; padding: 14px 0 !important; margin: 0 !important; }
+.pp-modal-poll-status { font-family: var(--font-ui) !important; font-size: 12.5px !important; color: #fbbf24 !important; background: rgba(245, 158, 11, 0.08); border-radius: 8px; padding: 6px 10px; }
+.pp-modal-footer { padding: 14px 24px !important; border-top: 1px solid var(--border); }
+.pp-modal .pp-modal-hook {
+  background: transparent !important; border: none !important; border-top: 1px solid var(--border) !important; border-radius: 0 !important;
+  padding: 12px 0 !important; display: grid !important; grid-template-columns: minmax(0, 1fr) 220px; gap: 14px !important; align-items: center;
+}
+.pp-modal .pp-modal-hook .pp-card-head { margin: 0 !important; }
+.pp-modal .pp-modal-hook .pp-card-icon { width: 30px; height: 30px; border-radius: 9px; font-size: 13px; background: color-mix(in srgb, currentColor 14%, transparent); }
+.pp-modal .pp-modal-hook.inactive { opacity: 0.8; }
+
+/* Small helper text everywhere: normal font instead of typewriter */
+.settings-field-sub { font-family: var(--font-ui) !important; font-size: 12.5px; }
+
+/* Add from library */
+.pl-picker-backdrop { background: rgba(4, 5, 7, 0.72) !important; backdrop-filter: blur(6px); }
+.pl-picker { background: var(--bg-elev) !important; border: 1px solid var(--border-bright) !important; border-radius: 18px !important; box-shadow: 0 30px 80px rgba(0,0,0,0.6) !important; overflow: hidden; }
+.pl-picker-head { padding: 20px 24px 14px !important; }
+.pl-picker-title { font-family: var(--font-display) !important; font-size: 21px !important; font-weight: 800 !important; }
+.pl-picker-sub { font-family: var(--font-ui) !important; font-size: 13px !important; color: var(--text-dim) !important; }
+.pl-picker-search { border-radius: 10px !important; height: 40px; font-family: var(--font-ui) !important; background: #0d0f12 !important; }
+.pl-picker-name { font-weight: 600; }
+.pl-picker-artist { color: var(--text-dim); }
+.pl-picker * { font-family: var(--font-ui); }
+
+/* Action examples: cue chips in the normal font */
+.actions-example-when { font-family: var(--font-ui) !important; font-size: 12px !important; font-weight: 600; border-radius: 7px !important; }
+.actions-example-card { border-radius: 14px !important; }
