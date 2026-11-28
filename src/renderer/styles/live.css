@@ -2868,3 +2868,58 @@
 .midi-log-empty { font-style: normal; font-family: var(--font-ui); }
 .rehearse-content { padding: 0 18px; }
 .rehearse-content > div > button:first-child { text-transform: none !important; font-size: 14px !important; font-weight: 600; color: var(--text) !important; letter-spacing: 0 !important; width: 100%; }
+
+/* ═════ Right column: tighter and more refined ═════ */
+.right-panel { padding: 12px 12px 20px; }
+.right-panel > * { padding: 14px 0 12px; margin-bottom: 10px; border-radius: 14px; }
+.right-panel .panel-header { padding: 0 14px; margin-bottom: 8px; min-height: 24px; }
+.right-panel .panel-title { font-size: 15px; }
+.right-panel .pad-status { font-size: 10.5px; padding: 2px 8px; }
+
+/* Today */
+.right-panel .schedule-item { margin: 0 10px 4px; padding: 7px 10px; border-radius: 10px; gap: 8px; }
+.schedule-name { font-size: 13.5px; }
+.right-panel .schedule-time { font-size: 12px; }
+.right-panel .schedule-key { height: 20px; min-width: 24px; font-size: 11px; }
+.right-panel .schedule-meta { font-size: 10.5px; padding: 2px 7px; }
+
+/* Master */
+.master-fader-row { padding: 0 14px; gap: 6px; }
+.master-fader-labeled { gap: 10px; min-height: 26px; }
+.master-fader-channel { font-size: 12px; min-width: 34px; }
+.master-fader-readout { font-size: 12.5px; min-width: 52px; }
+.master-fader-slider { height: 5px; }
+.master-fader-slider::-webkit-slider-thumb { width: 15px; height: 15px; border-width: 3px; }
+.eq-toggle { margin-top: 4px; padding: 6px 10px; font-size: 12px; }
+
+/* Audio levels */
+.right-panel .bus-meter-row { padding: 0 14px; gap: 10px; min-height: 18px; }
+.bus-meter-label { font-size: 12px; min-width: 34px; }
+.bus-meter-track { height: 6px; }
+
+/* Music transitions */
+.music-xfade-row { padding: 3px 14px; }
+.music-xfade-label { font-size: 13px; color: var(--text-dim); }
+.right-panel .pl-stepper-btn { width: 26px; height: 26px; }
+.right-panel .pl-stepper-value { font-size: 12.5px; min-width: 40px; }
+.music-xfade-hint { padding: 6px 14px 0; font-size: 12px; }
+
+/* Pad player */
+.pad-missing { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 14px 8px; padding: 6px 6px 6px 10px; border-radius: 9px; background: rgba(245, 158, 11, 0.08); border: 1px solid rgba(245, 158, 11, 0.3); font-size: 12.5px; color: #fbbf24; }
+.pad-missing-btn { border: none; border-radius: 7px; padding: 4px 9px; background: rgba(245, 158, 11, 0.18); color: #fde68a; font-size: 12px; font-weight: 700; cursor: pointer; }
+.pad-missing-btn:hover { background: rgba(245, 158, 11, 0.3); }
+.pad-grid { padding: 0 14px; gap: 5px; }
+.pad-key { aspect-ratio: auto; height: 46px; border-radius: 9px; }
+.pad-key-name { font-size: 14.5px; line-height: 1.1; }
+.pad-key-num { font-size: 10px; margin-top: 0; }
+.pad-transport { padding: 0 14px; margin-top: 8px; }
+.pad-t-btn { width: 34px; height: 34px; }
+.pad-meter { margin: 8px 14px 0; }
+.pad-length-row { margin: 10px 14px 0; padding: 10px 0 0; gap: 6px; }
+.pad-length-label { font-size: 11px; }
+.pad-length-total { font-size: 11.5px; }
+
+/* MIDI activity / Rehearse */
+.right-panel .midi-log { margin: 0 14px; padding: 6px 10px; max-height: 110px; }
+.midi-log-empty { padding: 4px 0; font-size: 12px; }
+.rehearse-content { padding: 0 14px; gap: 6px; }

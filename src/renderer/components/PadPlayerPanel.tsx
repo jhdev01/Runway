@@ -134,28 +134,9 @@ export function PadPlayerPanel() {
       </div>
 
       {!activeHasPad && (
-        <div
-          style={{
-            padding: '8px 10px',
-            margin: '0 0 10px',
-            border: '1px dashed var(--border, rgba(255,255,255,0.15))',
-            borderRadius: 6,
-            fontSize: 14,
-            color: 'var(--text-dim)',
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            gap: 8,
-          }}
-        >
-          <span>No pad mapped for {activeKey}.</span>
-          <button
-            className="pl-toggle-btn active"
-            onClick={onAssignActiveKey}
-            style={{ fontSize: 13, padding: '4px 8px' }}
-          >
-            + Assign file
-          </button>
+        <div className="pad-missing">
+          <span>No pad file for {activeKey}</span>
+          <button type="button" className="pad-missing-btn" onClick={onAssignActiveKey}>Assign file</button>
         </div>
       )}
 
