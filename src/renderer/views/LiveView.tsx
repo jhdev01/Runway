@@ -2002,7 +2002,18 @@ export function LiveView() {
                 )}
                 {postPickerOpen && (
                   <PostServicePicker
-                    playlists={postPlaylists}
+                    playlists={postPlaylists.map(pl => {
+                      if (pl.id.startsWith('spotify:')) {
+                        const t = spotifyCache?.[pl.id.slice(8)]?.tracks ?? [];
+                        const sec = t.reduce((a, x) => a + x.durationMs / 1000, 0);
+                        return { id: pl.id, name: pl.name.replace(/ · Spotify$/, ''), spotify: true, meta: t.length ? `${t.length} songs · ${formatDuration(sec)}` : 'Spotify' };
+                      }
+                      const full = playlists.find(x => x.id === pl.id);
+                      const ids = full?.trackIds ?? [];
+                      const sec = ids.reduce((a, id) => { const t = tracks.find(x => x.id === id); return a + (t ? effectiveDuration(t) : 0); }, 0);
+                      return { id: pl.id, name: pl.name, spotify: false, meta: `${ids.length} song${ids.length === 1 ? '' : 's'} · ${formatDuration(sec)}` };
+                    })}
+                    defaultId={activeService?.postServicePlaylistId}
                     chosenId={chosenPostId}
                     onPick={(id) => { setChosenPostId(id); setPostPickerOpen(false); }}
                     onClose={() => setPostPickerOpen(false)}
@@ -2128,9 +2139,10 @@ export function LiveView() {
  * chevron — lists every post-service playlist, click one to pick
  * it. Click outside or press Escape to close.
  */
-function PostServicePicker({ playlists, chosenId, onPick, onClose }: {
-  playlists: { id: string; name: string }[];
+function PostServicePicker({ playlists, chosenId, defaultId, onPick, onClose }: {
+  playlists: { id: string; name: string; meta?: string; spotify?: boolean }[];
   chosenId: string;
+  defaultId?: string;
   onPick: (id: string) => void;
   onClose: () => void;
 }) {
@@ -2148,27 +2160,48 @@ function PostServicePicker({ playlists, chosenId, onPick, onClose }: {
       window.removeEventListener('keydown', onKey);
     };
   }, [onClose]);
+  const selected = chosenId || defaultId || playlists[0]?.id;
+  const groups = [
+    { label: 'Runway playlists', items: playlists.filter(p => !p.spotify) },
+    { label: 'Spotify', items: playlists.filter(p => p.spotify) },
+  ].filter(g => g.items.length > 0);
   return (
     <div
       ref={popRef}
       className="post-pick-pop"
+      role="listbox"
+      aria-label="Post-service music"
       onClick={(e) => e.stopPropagation()}
     >
+      <div className="post-pick-head">
+        <div className="post-pick-title">Post-service music</div>
+        <div className="post-pick-sub">Pick a playlist, then press Start Post-Service.</div>
+      </div>
       {playlists.length === 0 ? (
-        <div className="post-pick-empty">No post-service playlists yet</div>
-      ) : (
-        playlists.map(p => (
-          <button
-            key={p.id}
-            type="button"
-            className={`post-pick-row ${p.id === chosenId ? 'active' : ''}`}
-            onClick={(e) => { e.stopPropagation(); onPick(p.id); }}
-          >
-            <span className="post-pick-check">{p.id === chosenId ? '✓' : ''}</span>
-            <span className="post-pick-name">{p.name}</span>
-          </button>
-        ))
-      )}
+        <div className="post-pick-empty">No post-service playlists yet. Add one in Playlists.</div>
+      ) : groups.map(g => (
+        <div key={g.label} className="post-pick-group">
+          <div className="post-pick-group-label">{g.label}</div>
+          {g.items.map(p => (
+            <button
+              key={p.id}
+              type="button"
+              role="option"
+              aria-selected={p.id === selected}
+              className={`post-pick-row ${p.id === selected ? 'active' : ''}`}
+              onClick={(e) => { e.stopPropagation(); onPick(p.id); }}
+            >
+              <span className={`post-pick-icon ${p.spotify ? 'spotify' : ''}`} aria-hidden>{p.spotify ? '' : '♪'}</span>
+              <span className="post-pick-text">
+                <span className="post-pick-name">{p.name}</span>
+                {p.meta && <span className="post-pick-meta">{p.meta}</span>}
+              </span>
+              {p.id === defaultId && <span className="post-pick-default">Service default</span>}
+              <span className="post-pick-check" aria-hidden>{p.id === selected ? '✓' : ''}</span>
+            </button>
+          ))}
+        </div>
+      ))}
     </div>
   );
 }
