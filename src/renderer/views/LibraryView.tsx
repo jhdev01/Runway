@@ -58,7 +58,7 @@ function formatDateAdded(iso: string): string {
  *   - Delete (here in the library only): removes the track from the
  *     library AND cascades through every playlist that references it.
  */
-function LocalLibraryView() {
+function LocalLibraryView({ switcher }: { switcher?: React.ReactNode }) {
   const tracks = useAppStore(s => s.config.tracks);
   const playlists = useAppStore(s => s.config.playlists);
   const deleteTrack = useAppStore(s => s.deleteTrack);
@@ -956,10 +956,7 @@ function LocalLibraryView() {
       <header className="library-toolbar">
         <div className="library-title">
           <strong>Library</strong>
-          <span className="library-count">
-            {tracks.length} track{tracks.length === 1 ? '' : 's'}
-            {orphanCount > 0 && <> · {orphanCount} unused</>}
-          </span>
+          {switcher}
         </div>
         <button
           className="library-upload"
@@ -2194,19 +2191,29 @@ let lastLibraryTab: 'local' | 'spotify' = 'local';
 export function LibraryView() {
   const [tab, setTab] = useState<'local' | 'spotify'>(lastLibraryTab);
   const pick = (t: 'local' | 'spotify') => { lastLibraryTab = t; setTab(t); };
+  const localCount = useAppStore(s => s.config.tracks.length);
+  const spotifyCount = useAppStore(s => {
+    const seen = new Set<string>();
+    for (const pl of Object.values(s.config.spotify?.playlistCache ?? {})) {
+      if (pl.ok) for (const t of pl.tracks ?? []) seen.add(t.uri);
+    }
+    return seen.size;
+  });
+  // One switch, shown in the page title of both sides, so Your songs and
+  // Spotify read as one Library rather than two stacked pages.
+  const switcher = (
+    <div className="lib-source" role="tablist" aria-label="Which songs">
+      <button type="button" role="tab" aria-selected={tab === 'local'} className={tab === 'local' ? 'on' : ''} onClick={() => pick('local')}>
+        Your songs <span className="lib-source-n">{localCount}</span>
+      </button>
+      <button type="button" role="tab" aria-selected={tab === 'spotify'} className={`spotify ${tab === 'spotify' ? 'on' : ''}`} onClick={() => pick('spotify')}>
+        <span className="lib-source-dot" aria-hidden /> Spotify <span className="lib-source-n">{spotifyCount}</span>
+      </button>
+    </div>
+  );
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, width: '100%' }}>
-      <div className="pp-actions" style={{ padding: '8px 16px 0', gap: 6 }}>
-        <button className="btn-secondary" onClick={() => pick('local')}
-          style={tab === 'local' ? { borderColor: 'var(--accent)', color: 'var(--text)' } : undefined}>Your songs</button>
-        <button className="btn-secondary" onClick={() => pick('spotify')}
-          style={tab === 'spotify' ? { borderColor: '#1ed760', color: 'var(--text)' } : undefined}>
-          <span style={{ color: '#1ed760' }}>●</span> Spotify
-        </button>
-      </div>
-      <div style={{ flex: 1, minHeight: 0 }}>
-        {tab === 'local' ? <LocalLibraryView /> : <SpotifyLibrary />}
-      </div>
+      {tab === 'local' ? <LocalLibraryView switcher={switcher} /> : <SpotifyLibrary switcher={switcher} />}
     </div>
   );
 }

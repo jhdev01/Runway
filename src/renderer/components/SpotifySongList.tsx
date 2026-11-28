@@ -296,7 +296,7 @@ export function SpotifySongList({ tracks }: { tracks: SpotifyPlaylistTrack[] }) 
   const keyTrack = keyFor ? tracks.find(t => t.uri === keyFor) : undefined;
   return (
     <div style={{ marginTop: 6 }}>
-      <div className="pp-actions" style={{ marginBottom: 6 }}>
+      <div className="pp-actions sp-tools">
         <button
           className="btn-secondary"
           onClick={() => void lookUpKeys()}
@@ -392,12 +392,14 @@ export function SpotifySongList({ tracks }: { tracks: SpotifyPlaylistTrack[] }) 
                 <span className="sp-row-n">{i + 1}</span>
                 <button
                   type="button"
-                  className="btn-secondary"
+                  className={`library-preview-btn ${playingUri === t.uri ? 'playing' : ''}`}
                   onClick={() => void togglePlay(t.uri)}
                   title={playingUri === t.uri ? 'Pause in Spotify' : 'Play in Spotify (e.g. to find its key with the pad player)'}
-                  style={{ width: 30, height: 30, padding: 0, borderRadius: 999, flex: 'none' }}
+                  style={{ flex: 'none' }}
                 >
-                  {playingUri === t.uri ? '❚❚' : '▶'}
+                  {playingUri === t.uri
+                    ? <svg viewBox="0 0 14 14" width="13" height="13"><rect x="3" y="2.5" width="3" height="9" fill="currentColor" /><rect x="8" y="2.5" width="3" height="9" fill="currentColor" /></svg>
+                    : <svg viewBox="0 0 14 14" width="13" height="13"><polygon points="4,2.5 12,7 4,11.5" fill="currentColor" /></svg>}
                 </button>
                 {(artCache[t.uri] ?? t.albumArtUrl)
                   ? <img src={artCache[t.uri] ?? t.albumArtUrl} alt="" loading="lazy" style={{ width: 40, height: 40, borderRadius: 6, objectFit: 'cover', flex: 'none' }} />
@@ -498,8 +500,11 @@ export function SpotifySongList({ tracks }: { tracks: SpotifyPlaylistTrack[] }) 
                 })()}
                 {edited && <span className="pp-status ok" title="This song has trims, fades or a 0:00 you set">edited</span>}
                 <span className="sp-row-time">{formatDuration(b.end - b.start)}</span>
-                <button className="btn-secondary" onClick={() => useAppStore.getState().openSpotifyEditor(t.uri)} title="Open in the Editor: waveform, zoom, trims, fades, 0:00 and key analysis">
-                  Edit
+                <button className="library-action" onClick={() => useAppStore.getState().openSpotifyEditor(t.uri)} title="Open in the Editor: waveform, zoom, trims, fades, 0:00 and key analysis">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="16" height="16">
+                    <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
+                    <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
+                  </svg>
                 </button>
               </div>
             </div>

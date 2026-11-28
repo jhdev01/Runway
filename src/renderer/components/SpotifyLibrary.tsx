@@ -16,7 +16,7 @@ import { BuyListPanel } from './BuyListPanel';
 /** Which playlist was shown, kept while you visit the Editor and come back. */
 let lastFilter = 'all';
 
-export function SpotifyLibrary() {
+export function SpotifyLibrary({ switcher }: { switcher?: React.ReactNode } = {}) {
   const config = useAppStore(s => s.config);
   const updateConfig = useAppStore(s => s.updateConfig);
   const openSettings = useAppStore(s => s.openSettings);
@@ -36,6 +36,8 @@ export function SpotifyLibrary() {
   const [artProgress, setArtProgress] = useState<{ done: number; total: number } | null>(null);
   const [padOpen, setPadOpen] = useState(false);
   const [buyOpen, setBuyOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [q, setQ] = useState('');
 
   useEffect(() => { void window.runway?.spotify?.status().then(setStatus); }, []);
   const loadMine = async () => {
@@ -91,6 +93,10 @@ export function SpotifyLibrary() {
     }
     return out;
   }, [filter, cache]); // eslint-disable-line react-hooks/exhaustive-deps
+  const needle = q.trim().toLowerCase();
+  const shown = needle
+    ? songs.filter(t => `${t.title} ${t.artist ?? ''}`.toLowerCase().includes(needle))
+    : songs;
 
   const downloadArt = async () => {
     const targets = songs.filter(t => t.albumArtUrl && !artCache[t.uri]);
@@ -111,15 +117,20 @@ export function SpotifyLibrary() {
       : `Downloaded artwork for ${done - failed} song${done - failed === 1 ? '' : 's'}${failed ? ` (${failed} failed)` : ''}.`);
   };
 
-    const totalSec = songs.reduce((a, t) => a + t.durationMs / 1000, 0);
+    const totalSec = shown.reduce((a, t) => a + t.durationMs / 1000, 0);
   const importable = (mine ?? []).filter(p => !cache[p.id]);
 
   if (status && !status.connected) {
     return (
-      <div className="library-view" style={{ padding: 24 }}>
+      <div className="library-view">
+        <header className="library-toolbar">
+          <div className="library-title"><strong>Library</strong>{switcher}</div>
+        </header>
+        <div style={{ padding: '20px 26px' }}>
         <div className="settings-section-title">Spotify isn’t connected</div>
         <div className="settings-section-sub">Connect your Spotify account once in Settings › Spotify, then import playlists here.</div>
         <button className="btn-secondary" onClick={() => openSettings('spotify')}>Open Spotify settings</button>
+        </div>
       </div>
     );
   }
@@ -128,21 +139,19 @@ export function SpotifyLibrary() {
     <div className="library-view">
       <header className="library-toolbar">
         <div className="library-title">
-          <strong>Spotify</strong> <SpotifyBadge title="Songs here play through the Spotify app" />
-          <span className="library-count">
-            {imported.length} playlist{imported.length === 1 ? '' : 's'} · {songs.length} song{songs.length === 1 ? '' : 's'}{songs.length ? ` · ${formatDuration(totalSec)}` : ''}
-          </span>
+          <strong>Library</strong>
+          {switcher}
         </div>
         <div style={{ position: 'relative' }}>
           <button
             className="library-upload"
-            onClick={() => { setPicking(p => !p); if (mine === null) void loadMine(); }}
+            onClick={() => { setPicking(p => !p); setMoreOpen(false); if (mine === null) void loadMine(); }}
             disabled={busy !== null}
           >
             {busy && busy !== 'all' ? 'Importing…' : '+ Import playlist'}
           </button>
           {picking && (
-            <div className="post-pick-pop" style={{ right: 'auto', left: 0, minWidth: 280 }}>
+            <div className="post-pick-pop" style={{ top: 'calc(100% + 6px)', bottom: 'auto', right: 'auto', left: 0, minWidth: 280 }}>
               {mine === null && <div className="post-pick-empty">Loading your playlists…</div>}
               {mine !== null && importable.length === 0 && <div className="post-pick-empty">All your playlists are imported.</div>}
               {importable.map(p => (
@@ -155,10 +164,6 @@ export function SpotifyLibrary() {
             </div>
           )}
         </div>
-        <button className="library-refresh" onClick={() => void reloadAll()} disabled={busy !== null || imported.length === 0}
-          title="Pick up songs added or removed in Spotify">
-          {busy === 'all' ? 'Reloading…' : '↻ Reload from Spotify'}
-        </button>
         <button
           className={`library-refresh ${padOpen ? 'active' : ''}`}
           onClick={() => setPadOpen(o => !o)}
@@ -166,37 +171,55 @@ export function SpotifyLibrary() {
         >
           {padOpen ? 'Close pad player' : 'Pad player'}
         </button>
-        <button
-          className={`library-refresh ${buyOpen ? 'active' : ''}`}
-          onClick={() => setBuyOpen(o => !o)}
-          disabled={songs.length === 0}
-          title="Buy the songs you don't own yet (Qobuz / Apple) and bring them in as Library tracks"
-        >
-          Buy list
-        </button>
-        <button className="library-refresh" onClick={() => void downloadArt()} disabled={artProgress !== null || songs.length === 0}
-          title="Save album art in Runway so it shows without internet">
-          {artProgress ? `Artwork ${artProgress.done}/${artProgress.total}` : '⤓ Download artwork'}
-        </button>
+        <div style={{ position: 'relative' }}>
+          <button
+            className={`library-refresh ${moreOpen ? 'active' : ''}`}
+            onClick={() => { setMoreOpen(o => !o); setPicking(false); }}
+            disabled={busy !== null && busy !== 'all'}
+            title="Reload, artwork and the buy list"
+          >
+            {busy === 'all' ? 'Reloading…' : artProgress ? `Artwork ${artProgress.done}/${artProgress.total}` : 'More ▾'}
+          </button>
+          {moreOpen && (
+            <div className="post-pick-pop lib-more-pop" style={{ top: 'calc(100% + 6px)', bottom: 'auto', right: 'auto', left: 0, minWidth: 260 }}>
+              <button type="button" className="post-pick-row" disabled={busy !== null || imported.length === 0}
+                onClick={() => { setMoreOpen(false); void reloadAll(); }}>
+                <span className="post-pick-name">Reload from Spotify<small>Pick up songs added or removed in Spotify</small></span>
+              </button>
+              <button type="button" className="post-pick-row" disabled={artProgress !== null || songs.length === 0}
+                onClick={() => { setMoreOpen(false); void downloadArt(); }}>
+                <span className="post-pick-name">Download artwork<small>Album art shows even without internet</small></span>
+              </button>
+              <button type="button" className="post-pick-row" disabled={songs.length === 0}
+                onClick={() => { setMoreOpen(false); setBuyOpen(o => !o); }}>
+                <span className="post-pick-name">{buyOpen ? 'Hide buy list' : 'Buy list'}<small>Buy songs you don’t own yet and bring them into Your songs</small></span>
+              </button>
+            </div>
+          )}
+        </div>
+        <input
+          className="library-search"
+          type="text"
+          placeholder="Search title, artist…"
+          value={q}
+          onChange={e => setQ(e.target.value)}
+        />
       </header>
 
-      <div style={{ padding: '10px 16px', overflowY: 'auto' }}>
-        <div className="pp-actions" style={{ flexWrap: 'wrap', gap: 6 }}>
-          <button className={`btn-secondary ${filter === 'all' ? 'active' : ''}`} onClick={() => setFilter('all')}
-            style={filter === 'all' ? { borderColor: 'var(--accent)' } : undefined}>
-            All songs
+      <div className="library-chips" role="group" aria-label="Which playlist">
+        <button type="button" className={`library-chip ${filter === 'all' ? 'on' : ''}`} onClick={() => setFilter('all')}>All songs</button>
+        {imported.map(([id, pl]) => (
+          <button key={id} type="button" className={`library-chip sp ${filter === id ? 'on' : ''}`} onClick={() => setFilter(id)}>
+            {pl.name} <span className="library-chip-n">{pl.tracks?.length ?? 0}</span>
           </button>
-          {imported.map(([id, pl]) => (
-            <span key={id} style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
-              <button className="btn-secondary" onClick={() => setFilter(id)}
-                style={filter === id ? { borderColor: '#1ed760' } : undefined}>
-                <span style={{ color: '#1ed760' }}>●</span> {pl.name} <span style={{ opacity: 0.6 }}>({pl.tracks?.length ?? 0})</span>
-              </button>
+        ))}
+        <span className="library-chips-count">
+          {shown.length} of {songs.length} song{songs.length === 1 ? '' : 's'}{shown.length ? ` · ${formatDuration(totalSec)}` : ''}
+        </span>
+      </div>
 
-            </span>
-          ))}
-        </div>
-        {note && <div className="settings-field-sub" style={{ marginTop: 6 }}>{note}</div>}
+      <div className="sp-lib-body">
+        {note && <div className="settings-field-sub" style={{ marginBottom: 6 }}>{note}</div>}
         {buyOpen && songs.length > 0 && (
           <BuyListPanel
             songs={songs}
@@ -211,9 +234,9 @@ export function SpotifyLibrary() {
           </div>
         ) : (
           <>
-            <SpotifySongList tracks={songs} />
+            <SpotifySongList tracks={shown} />
             <div className="settings-field-sub" style={{ marginTop: 10 }}>
-              Manage these playlists and try a test run in <strong>Playlists › Spotify</strong>.
+              Plan a set and try a test run in <strong>Playlists › Spotify</strong>.
             </div>
           </>
         )}
