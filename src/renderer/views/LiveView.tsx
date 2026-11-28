@@ -70,6 +70,8 @@ export function LiveView() {
         : null;
   // Music is playing: Runway's own player, or a Spotify runway / post-service.
   const anyMusicPlaying = musicPlayback.isPlaying || !!spotifyRunwayNow;
+  // For the bottom buttons only: steady through brief gaps between songs.
+  const musicSteady = useStickyTrue(anyMusicPlaying);
   const setAutoArmEnabled = useAppStore(s => s.setAutoArmEnabled);
   const showPlayedTracks = useAppStore(s => s.config.ui?.showPlayedTracks ?? false);
   const updateConfig = useAppStore(s => s.updateConfig);
@@ -2030,7 +2032,7 @@ export function LiveView() {
             // the engaged state, and clicking again reverses — music
             // back to unity, pad fades out.
             const fadeActive = fadeToPadActive;
-            const padDisabled = (!anyMusicPlaying && !fadeActive) || (useAppStore.getState().config.pads.length === 0);
+            const padDisabled = (!musicSteady && !fadeActive) || (useAppStore.getState().config.pads.length === 0);
             return (
               <button
                 className={`action-btn fade-to-pad ${fadeActive ? 'engaged' : ''}`}
@@ -2062,7 +2064,7 @@ export function LiveView() {
                     {fadeActive
                       ? 'Holding on pad · click to recover'
                       : padDisabled
-                        ? (anyMusicPlaying ? 'No pads mapped' : 'Nothing playing')
+                        ? (musicSteady ? 'No pads mapped' : 'Nothing playing')
                         : 'Fade music · hold on pad'}
                   </div>
                 </div>
@@ -2071,7 +2073,7 @@ export function LiveView() {
           })()}
 
           {(() => {
-            const panicDisabled = !currentRunway && !musicPlayback.isPlaying;
+            const panicDisabled = !currentRunway && !musicSteady;
             return (
               <button
                 className={`action-btn panic ${panicFlash ? 'flashing' : ''}`}
@@ -2139,6 +2141,19 @@ export function LiveView() {
  * chevron — lists every post-service playlist, click one to pick
  * it. Click outside or press Escape to close.
  */
+/** True while `value` is true and for `holdMs` after it last was, so a
+ *  button doesn't blink between enabled and disabled on brief gaps
+ *  (e.g. the instant between songs). */
+function useStickyTrue(value: boolean, holdMs = 1500): boolean {
+  const [sticky, setSticky] = useState(value);
+  useEffect(() => {
+    if (value) { setSticky(true); return; }
+    const t = window.setTimeout(() => setSticky(false), holdMs);
+    return () => window.clearTimeout(t);
+  }, [value, holdMs]);
+  return value || sticky;
+}
+
 function PostServicePicker({ playlists, chosenId, defaultId, onPick, onClose }: {
   playlists: { id: string; name: string; meta?: string; spotify?: boolean }[];
   chosenId: string;

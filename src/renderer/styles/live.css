@@ -2923,3 +2923,21 @@
 .right-panel .midi-log { margin: 0 14px; padding: 6px 10px; max-height: 110px; }
 .midi-log-empty { padding: 4px 0; font-size: 12px; }
 .rehearse-content { padding: 0 14px; gap: 6px; }
+
+/* Bottom buttons: calmer colours, no snapping between states. */
+.stage > .actions .action-btn { transition: background-color 0.35s ease, color 0.35s ease, opacity 0.35s ease, box-shadow 0.35s ease; animation: none; }
+.action-btn.fade-to-pad { background: #5b21b6; }
+.action-btn.fade-to-pad:hover:not(:disabled) { background: #6d28d9; }
+.action-btn.panic { background: #be123c; }
+.action-btn.panic:hover:not(:disabled) { background: #e11d48; }
+.action-btn.post:disabled, .action-btn.fade-to-pad:disabled, .action-btn.panic:disabled {
+  opacity: 1;
+  background: var(--bg-elev-2);
+  color: var(--text-faint);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.action-btn:disabled .action-btn-icon { background: #1c1f25 !important; color: var(--text-faint) !important; }
+.action-btn.fade-to-pad.engaged { animation: none; background: #7c3aed; box-shadow: 0 0 0 2px rgba(196, 181, 253, 0.6); }
+/* A press of Stop All: one soft pulse instead of six fast flashes. */
+.action-btn.panic.flashing { animation: panic-press 0.6s ease-out 1; }
+@keyframes panic-press { 0% { box-shadow: 0 0 0 0 rgba(244, 63, 94, 0.7); } 100% { box-shadow: 0 0 0 14px rgba(244, 63, 94, 0); } }
