@@ -2801,3 +2801,70 @@
 .post-pick-check { width: 16px; font-size: 14px; font-weight: 800; color: var(--accent-bright); }
 .post-pick-empty { padding: 16px 12px; font-size: 13px; }
 .post-pick-chevron { width: 26px; height: 26px; border-radius: 7px; background: rgba(0, 0, 0, 0.22); }
+
+/* ═════ Right sidebar refresh ═════ */
+.right-panel { padding: 16px 16px 24px; }
+.right-panel > * { border-radius: 16px; padding: 18px 0 16px; margin-bottom: 14px; }
+.right-panel .panel-header { padding: 0 18px; margin-bottom: 12px; }
+.right-panel .panel-title { font-size: 17px; }
+.pad-status { font-family: var(--font-ui); font-size: 11.5px; font-weight: 700; letter-spacing: 0.04em; border-radius: 999px; padding: 3px 9px; }
+
+/* Today */
+.right-panel .schedule-item {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 10px; align-items: center;
+  margin: 0 12px 6px; padding: 10px 12px; border-radius: 12px;
+  border: 1px solid var(--border); border-left: 1px solid var(--border); background: var(--bg-elev-2);
+}
+.right-panel .schedule-item:last-child { margin-bottom: 0; }
+.right-panel .schedule-item.now { border-color: rgba(74, 222, 128, 0.45); background: rgba(74, 222, 128, 0.06); }
+.right-panel .schedule-item.next { border-color: rgba(0, 122, 209, 0.55); background: rgba(0, 122, 209, 0.08); }
+.right-panel .schedule-item.st-completed { opacity: 0.55; }
+.schedule-when { display: flex; flex-direction: column; min-width: 0; }
+.schedule-name { font-size: 14px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.right-panel .schedule-time { font-size: 12.5px; color: var(--text-dim); font-weight: 500; }
+.right-panel .schedule-key { min-width: 28px; height: 22px; padding: 0 6px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; font-family: 'IBM Plex Mono', monospace; font-size: 12px; font-weight: 700; }
+.right-panel .schedule-key.none { color: var(--text-faint); background: transparent; }
+.right-panel .schedule-meta { font-size: 11px; font-weight: 700; letter-spacing: 0.04em; padding: 3px 8px; border-radius: 999px; background: #1c1f25; color: var(--text-dim); }
+.right-panel .schedule-item.now .schedule-meta { background: rgba(74, 222, 128, 0.14); color: #4ade80; }
+.right-panel .schedule-item.next .schedule-meta { background: rgba(0, 122, 209, 0.18); color: #7cc0ee; }
+.schedule-item-empty { padding: 0 18px; color: var(--text-faint); font-size: 13.5px; }
+
+/* Master faders */
+.master-fader-row { padding: 0 18px; gap: 12px; }
+.master-fader-labeled { gap: 12px; }
+.master-fader-channel { font-size: 12.5px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--text-dim); min-width: 40px; }
+.master-fader-readout { font-family: var(--font-ui); font-size: 13px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; min-width: 58px; text-align: right; }
+.master-fader-slider { height: 6px; border-radius: 999px; background: #262b33; }
+.master-fader-slider::-webkit-slider-thumb { width: 18px; height: 18px; background: #fff; border: 3px solid var(--accent); box-shadow: 0 1px 4px rgba(0,0,0,0.5); }
+.eq-toggle { border-radius: 10px; font-family: var(--font-ui); font-weight: 600; letter-spacing: 0.02em; }
+
+/* Audio levels */
+.bus-meter-row { padding: 0 18px; gap: 12px; }
+.bus-meter-label { font-family: var(--font-ui); font-size: 12.5px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--text-dim); min-width: 40px; }
+.bus-meter-track { height: 8px; border-radius: 999px; background: #1c1f25; }
+.bus-meter-fill { border-radius: 999px; }
+
+/* Music transitions */
+.music-xfade-row { padding: 6px 18px; }
+.music-xfade-label { font-size: 14px; color: var(--text); }
+.right-panel .pl-stepper { border-radius: 10px; border: 1px solid var(--border-bright); background: #0d0f12; }
+.right-panel .pl-stepper-value { font-family: var(--font-ui); font-weight: 700; font-size: 13.5px; min-width: 46px; text-align: center; }
+.music-xfade-hint { padding: 6px 18px 0; font-size: 12.5px; }
+
+/* Pad player */
+.pad-grid { padding: 0 14px; gap: 6px; }
+.pad-key { border-radius: 10px; }
+.pad-key-name { font-family: var(--font-display); font-weight: 800; }
+.pad-key-num { font-family: var(--font-ui); }
+.pad-key.active { box-shadow: inset 0 0 0 2px #fff; }
+.pad-t-btn { border-radius: 10px; }
+.pad-length-label, .pad-length-sub { font-family: var(--font-ui); letter-spacing: 0.04em; }
+.pad-t-btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.pad-t-btn.primary:hover { background: var(--accent-bright); border-color: var(--accent-bright); }
+.pad-length-row { margin: 16px 18px 0; padding: 14px 0 0; border: none; border-top: 1px solid var(--border); border-radius: 0; }
+.pad-length-label { font-size: 12px; font-weight: 700; letter-spacing: 0.08em; }
+.pad-length-total { font-family: var(--font-ui); font-size: 12.5px; color: var(--text-faint); }
+.right-panel .midi-log { margin: 0 18px; border-radius: 10px; background: #0d0f12; font-family: var(--font-ui); }
+.midi-log-empty { font-style: normal; font-family: var(--font-ui); }
+.rehearse-content { padding: 0 18px; }
+.rehearse-content > div > button:first-child { text-transform: none !important; font-size: 14px !important; font-weight: 600; color: var(--text) !important; letter-spacing: 0 !important; width: 100%; }
