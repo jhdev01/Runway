@@ -1627,3 +1627,32 @@
 .lib-panel-art { aspect-ratio: auto; height: 170px; }
 .library-body.has-panel .library-row { grid-template-columns: 28px 36px 32px 2fr 1.2fr 64px 60px 70px 0 1.5fr 124px; }
 .library-body.has-panel .library-cell-added { overflow: hidden; visibility: hidden; }
+
+/* ═════ Library table, new look ═════ */
+.library-title { font-family: var(--font-display); font-size: 32px; font-weight: 800; letter-spacing: -0.02em; }
+.library-toolbar { gap: 8px; row-gap: 10px; }
+.library-refresh, .library-upload {
+  height: 36px; padding: 0 13px; border-radius: 10px;
+  font-family: var(--font-ui) !important; font-size: 13.5px; font-weight: 600; letter-spacing: 0;
+}
+.library-refresh { background: var(--bg-elev-2); border: 1px solid var(--border-bright); color: var(--text); }
+.library-refresh:hover:not(:disabled) { border-color: var(--accent); }
+.library-search { height: 38px; border-radius: 10px; font-family: var(--font-ui); background: #0d0f12; }
+.library-table { background: var(--bg-elev); border: 1px solid var(--border); border-radius: 16px; overflow: hidden; }
+.library-table th, .library-table thead * {
+  font-family: var(--font-ui) !important; text-transform: none !important; letter-spacing: 0 !important;
+  font-size: 12.5px !important; font-weight: 600 !important; color: var(--text-dim) !important;
+}
+.library-track-tech, .library-cell-added, .library-cell-num, .library-track-loc-path { font-family: var(--font-ui) !important; letter-spacing: 0 !important; color: var(--text-faint); }
+.library-cell-time, .library-cell-bpm { font-family: var(--font-ui) !important; font-variant-numeric: tabular-nums; }
+.library-cell-artist { color: var(--text-dim); }
+.library-orphan-label, .library-orphans-toggle { font-family: var(--font-ui); }
+.library-table { background: transparent; border: none; border-radius: 0; overflow: visible; }
+.library-row.library-head, .library-row.library-head * {
+  font-family: var(--font-ui) !important; text-transform: none !important; letter-spacing: 0 !important;
+  font-size: 12.5px !important; font-weight: 600 !important; color: var(--text-dim) !important;
+}
+.library-row.library-head { border-radius: 10px; }
+.library-title, .library-title-trigger { font-family: var(--font-display) !important; font-weight: 800 !important; letter-spacing: -0.02em; }
+.library-count { font-family: var(--font-ui) !important; font-size: 14px; color: var(--text-faint); }
+.library-row:not(.library-head) { border-radius: 10px; }
