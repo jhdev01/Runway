@@ -1,8 +1,8 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import type {
-  AppConfig, Track, Playlist, PadFile,
-  LibraryBundleManifest, LibraryImportMode, LibraryBundlePreview, LibraryImportReport,
+  AppConfig, Track, Playlist, PadFile, ActionSequence, SpotifyTrackEdit,
+  LibraryBundleManifest, LibraryBundleSpotify, LibraryImportMode, LibraryBundlePreview, LibraryImportReport,
 } from '../shared/types';
 
 /**
@@ -12,9 +12,13 @@ import type {
  * and the operator can open it in Finder / Explorer):
  *
  *   Runway Library 2026-11-01/
- *     library.json   ← playlists, track records (keys, trims, fades…), pads
+ *     library.json   ← playlists, track records (keys, trims, fades…), pads,
+ *                      and the action sequences the playlists use
  *     audio/         ← every song the playlists use
  *     pads/          ← every pad file
+ *     spotify.json   ← imported Spotify playlists, their settings, and each
+ *                      Spotify song's key / trims / fades / 0:00 and artwork
+ *     spotify-waveforms/ ← waveform captures of Spotify songs
  *
  * File paths inside library.json are RELATIVE to the bundle so it can be
  * moved anywhere. Importing copies audio into this computer's managed
@@ -25,6 +29,8 @@ import type {
  */
 
 export const BUNDLE_MANIFEST = 'library.json';
+export const BUNDLE_SPOTIFY = 'spotify.json';
+export const BUNDLE_WAVEFORMS = 'spotify-waveforms';
 const FORMAT = 'runway-library';
 
 const newId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
@@ -47,7 +53,8 @@ export async function exportLibraryBundle(
   cfg: AppConfig,
   parentDir: string,
   appVersion: string,
-): Promise<{ bundleDir: string; playlists: number; tracks: number; pads: number; missingFiles: string[] }> {
+  extras?: { waveformsDir?: string },
+): Promise<{ bundleDir: string; playlists: number; tracks: number; pads: number; missingFiles: string[]; spotifyPlaylists: number; waveforms: number }> {
   const stamp = new Date();
   const pad2 = (n: number) => String(n).padStart(2, '0');
   const label = `${stamp.getFullYear()}-${pad2(stamp.getMonth() + 1)}-${pad2(stamp.getDate())}`;
@@ -94,6 +101,42 @@ export async function exportLibraryBundle(
     }
   }
 
+  // The Spotify side: imported playlists, their settings, and every Spotify
+  // song's key / trims / fades / 0:00, artwork and bought-copy links.
+  const sp = cfg.spotify ?? {};
+  const spotify: LibraryBundleSpotify = {
+    playlistCache: Object.fromEntries(Object.entries(sp.playlistCache ?? {}).filter(([, pl]) => pl?.ok)),
+    playlistSettings: sp.playlistSettings ?? {},
+    trackEdits: sp.trackEdits ?? {},
+    artCache: sp.artCache ?? {},
+    ownedLinks: sp.ownedLinks ?? {},
+  };
+  const spotifyPlaylists = Object.keys(spotify.playlistCache ?? {}).length;
+  const hasSpotify = Object.values(spotify).some(v => v && Object.keys(v).length > 0);
+  if (hasSpotify) {
+    await fs.promises.writeFile(path.join(bundleDir, BUNDLE_SPOTIFY), JSON.stringify(spotify), 'utf8');
+  }
+
+  // Waveform captures of Spotify songs (one small file per song).
+  let waveforms = 0;
+  if (extras?.waveformsDir && fs.existsSync(extras.waveformsDir)) {
+    const names = fs.readdirSync(extras.waveformsDir).filter(n => /^[A-Za-z0-9]+\.json$/.test(n));
+    if (names.length > 0) {
+      const out = path.join(bundleDir, BUNDLE_WAVEFORMS);
+      await fs.promises.mkdir(out, { recursive: true });
+      for (const n of names) {
+        try { await fs.promises.copyFile(path.join(extras.waveformsDir, n), path.join(out, n)); waveforms++; } catch { /* skip one bad file */ }
+      }
+    }
+  }
+
+  // Action sequences the playlists use (Runway and Spotify playlists), so
+  // an imported playlist keeps its actions.
+  const usedSeq = new Set<string>();
+  for (const p of cfg.playlists ?? []) if (p.actionSequenceId) usedSeq.add(p.actionSequenceId);
+  for (const ps of Object.values(sp.playlistSettings ?? {})) if (ps?.actionSequenceId) usedSeq.add(ps.actionSequenceId);
+  const actionSequences = (cfg.actionSequences ?? []).filter(a => usedSeq.has(a.id));
+
   const manifest: LibraryBundleManifest = {
     format: FORMAT,
     version: 1,
@@ -102,6 +145,7 @@ export async function exportLibraryBundle(
     playlists: cfg.playlists ?? [],
     tracks: outTracks,
     pads: outPads,
+    actionSequences,
   };
   await fs.promises.writeFile(
     path.join(bundleDir, BUNDLE_MANIFEST),
@@ -114,6 +158,8 @@ export async function exportLibraryBundle(
     tracks: outTracks.length,
     pads: outPads.length,
     missingFiles,
+    spotifyPlaylists,
+    waveforms,
   };
 }
 
@@ -142,7 +188,41 @@ export async function readBundle(bundleDir: string): Promise<LibraryBundleManife
     playlists: m.playlists,
     tracks: m.tracks,
     pads: Array.isArray(m.pads) ? m.pads : [],
+    actionSequences: Array.isArray(m.actionSequences) ? m.actionSequences : [],
+    spotify: await readBundleSpotify(path.dirname(manifestPath)),
   };
+}
+
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+
+/** spotify.json from a bundle folder; undefined for older exports without one. */
+async function readBundleSpotify(root: string): Promise<LibraryBundleSpotify | undefined> {
+  let raw: unknown;
+  try { raw = JSON.parse(await fs.promises.readFile(path.join(root, BUNDLE_SPOTIFY), 'utf8')); } catch { return undefined; }
+  if (!isObj(raw)) return undefined;
+  const pick = <T,>(k: string) => (isObj(raw[k]) ? raw[k] as Record<string, T> : {});
+  return {
+    playlistCache: pick('playlistCache'),
+    playlistSettings: pick('playlistSettings'),
+    trackEdits: pick('trackEdits'),
+    artCache: pick('artCache'),
+    ownedLinks: pick('ownedLinks'),
+  };
+}
+
+/** Waveform captures in a bundle folder, by Spotify track id. */
+export function readBundleWaveforms(bundleDir: string): Record<string, unknown> {
+  const root = bundleDir.toLowerCase().endsWith('.json') ? path.dirname(bundleDir) : bundleDir;
+  const dir = path.join(root, BUNDLE_WAVEFORMS);
+  const out: Record<string, unknown> = {};
+  let names: string[] = [];
+  try { names = fs.readdirSync(dir); } catch { return out; }
+  for (const n of names) {
+    const m = n.match(/^([A-Za-z0-9]+)\.json$/);
+    if (!m) continue;
+    try { out[m[1]] = JSON.parse(fs.readFileSync(path.join(dir, n), 'utf8')); } catch { /* skip a damaged file */ }
+  }
+  return out;
 }
 
 /** Find the existing playlist an imported one corresponds to (id, then name). */
@@ -169,6 +249,8 @@ export function previewBundle(cfg: AppConfig, m: LibraryBundleManifest, bundleDi
     })),
     trackCount: m.tracks.length,
     padCount: m.pads.length,
+    spotifyPlaylistCount: Object.keys(m.spotify?.playlistCache ?? {}).length,
+    waveformCount: Object.keys(readBundleWaveforms(bundleDir)).length,
   };
 }
 
@@ -262,8 +344,15 @@ export async function applyBundle(
     }
   }
 
+  // ---- Action sequences the imported playlists use. Only ones this
+  // computer doesn't have yet are added; an existing sequence is never
+  // changed. Added after the playlists below, once ids are known.
+  const actionSequences = [...(cfg.actionSequences ?? [])];
+  const incomingSeqs = (m.actionSequences ?? []).filter(a => a && typeof a.id === 'string' && Array.isArray(a.actions));
+  const sequenceIds = new Set([...actionSequences.map(s => s.id), ...incomingSeqs.map(s => s.id)]);
+  const plIdMap = new Map<string, string>();
+
   // ---- Playlists.
-  const sequenceIds = new Set((cfg.actionSequences ?? []).map(s => s.id));
   const playlists = [...(cfg.playlists ?? [])];
   const nowIso = new Date().toISOString();
   const remapIds = (ids: string[]) => ids.map(id => idMap.get(id)).filter((x): x is string => !!x);
@@ -292,6 +381,7 @@ export async function applyBundle(
       });
       report.playlistsAdded++;
     } else if (mode === 'merge') {
+      plIdMap.set(inc.id, match.id);
       const idx = playlists.indexOf(match);
       const have = new Set(match.trackIds);
       playlists[idx] = {
@@ -301,6 +391,7 @@ export async function applyBundle(
       };
       report.playlistsMerged++;
     } else {
+      plIdMap.set(inc.id, match.id);
       const idx = playlists.indexOf(match);
       playlists[idx] = {
         ...inc,
@@ -333,5 +424,68 @@ export async function applyBundle(
     }
   }
 
-  return { config: { ...cfg, tracks, playlists, pads }, report };
+  // ---- Action sequences: add the ones this computer doesn't have, with
+  // their song and playlist references pointed at the local records.
+  const haveSeq = new Set(actionSequences.map(a => a.id));
+  for (const inc of incomingSeqs) {
+    if (haveSeq.has(inc.id)) continue;
+    const actions = inc.actions.map(a => {
+      const p = a.payload as { type?: string; trackId?: string; playlistId?: string };
+      if (p?.type === 'music_action' && p.trackId && idMap.has(p.trackId)) {
+        return { ...a, payload: { ...a.payload, trackId: idMap.get(p.trackId) } };
+      }
+      if ((p?.type === 'arm_playlist' || p?.type === 'change_setlist') && p.playlistId && plIdMap.has(p.playlistId)) {
+        return { ...a, payload: { ...a.payload, playlistId: plIdMap.get(p.playlistId) } };
+      }
+      return a;
+    }) as ActionSequence['actions'];
+    actionSequences.push({ ...inc, actions });
+    haveSeq.add(inc.id);
+    report.actionSequencesAdded = (report.actionSequencesAdded ?? 0) + 1;
+  }
+
+  // ---- Spotify: imported playlists, their settings, each song's key /
+  // trims / fades / 0:00, artwork, bought-copy links.
+  let spotify = cfg.spotify;
+  const inc = m.spotify;
+  if (inc) {
+    const cur = cfg.spotify ?? {};
+    const playlistCache = { ...(cur.playlistCache ?? {}) };
+    for (const [id, pl] of Object.entries(inc.playlistCache ?? {})) {
+      if (!pl?.ok) continue;
+      if (!playlistCache[id]?.ok) { playlistCache[id] = pl; report.spotifyPlaylistsAdded = (report.spotifyPlaylistsAdded ?? 0) + 1; }
+      else if (mode === 'replace') playlistCache[id] = pl;
+    }
+    const playlistSettings = { ...(cur.playlistSettings ?? {}) };
+    for (const [id, ps] of Object.entries(inc.playlistSettings ?? {})) {
+      if (!ps) continue;
+      if (playlistSettings[id] && mode !== 'replace') continue;
+      playlistSettings[id] = { ...ps, actionSequenceId: ps.actionSequenceId && haveSeq.has(ps.actionSequenceId) ? ps.actionSequenceId : undefined };
+    }
+    // Song edits: a song with nothing set here takes the imported values.
+    // A song edited on both computers keeps this computer's values and
+    // only fills in what's blank (Replace: the imported values win).
+    const trackEdits = { ...(cur.trackEdits ?? {}) };
+    const filled = (e: SpotifyTrackEdit | undefined) =>
+      Object.fromEntries(Object.entries(e ?? {}).filter(([, v]) => v !== undefined && v !== null)) as SpotifyTrackEdit;
+    for (const [uri, ed] of Object.entries(inc.trackEdits ?? {})) {
+      const theirs = filled(ed);
+      if (Object.keys(theirs).length === 0) continue;
+      const mine = filled(trackEdits[uri]);
+      const next = mode === 'replace' ? { ...mine, ...theirs } : { ...theirs, ...mine };
+      if (JSON.stringify(next) !== JSON.stringify(mine)) {
+        trackEdits[uri] = next;
+        report.spotifySongsUpdated = (report.spotifySongsUpdated ?? 0) + 1;
+      }
+    }
+    const artCache = { ...(inc.artCache ?? {}), ...(cur.artCache ?? {}) };
+    const ownedLinks = { ...(cur.ownedLinks ?? {}) };
+    for (const [uri, trackId] of Object.entries(inc.ownedLinks ?? {})) {
+      const local = idMap.get(trackId);
+      if (local && !ownedLinks[uri]) ownedLinks[uri] = local;
+    }
+    spotify = { ...cur, playlistCache, playlistSettings, trackEdits, artCache, ownedLinks };
+  }
+
+  return { config: { ...cfg, tracks, playlists, pads, actionSequences, ...(spotify ? { spotify } : {}) }, report };
 }

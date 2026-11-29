@@ -10,12 +10,13 @@ declare global {
       config: {
         get: () => Promise<AppConfig>;
         set: (config: AppConfig) => Promise<boolean>;
-        export: () => Promise<{ ok: boolean; path?: string; reason?: string }>;
-        import: () => Promise<{ ok: boolean; reason?: string; report?: RelinkReport }>;
+        export: () => Promise<{ ok: boolean; path?: string; reason?: string; waveforms?: number }>;
+        import: () => Promise<{ ok: boolean; reason?: string; report?: RelinkReport; waveforms?: number }>;
         relink: (opts?: { extraFolders?: string[] }) => Promise<RelinkReport>;
         exportLibrary: () => Promise<{
           ok: boolean; reason?: string; bundleDir?: string;
           playlists?: number; tracks?: number; pads?: number; missingFiles?: string[];
+          spotifyPlaylists?: number; waveforms?: number;
         }>;
         previewLibrary: () => Promise<{ ok: boolean; reason?: string; preview?: LibraryBundlePreview }>;
         importLibrary: (bundleDir: string, mode: LibraryImportMode) =>

@@ -1059,6 +1059,18 @@ export interface RelinkReport {
 
 /** library.json inside an exported "Runway Library" folder. File paths in
  *  tracks/pads are relative to the bundle folder (audio/…, pads/…). */
+/** The Spotify side of a playlist export (spotify.json in the bundle):
+ *  imported playlists, their settings, and every song's key / trims /
+ *  fades / 0:00, artwork and bought-copy links. Waveform captures travel
+ *  as files in the bundle's spotify-waveforms/ folder. */
+export interface LibraryBundleSpotify {
+  playlistCache?: Record<string, SpotifyPlaylistResult>;
+  playlistSettings?: Record<string, SpotifyPlaylistSettings>;
+  trackEdits?: Record<string, SpotifyTrackEdit>;
+  artCache?: Record<string, string>;
+  ownedLinks?: Record<string, string>;
+}
+
 export interface LibraryBundleManifest {
   format: 'runway-library';
   version: number;
@@ -1067,6 +1079,10 @@ export interface LibraryBundleManifest {
   playlists: Playlist[];
   tracks: Track[];
   pads: PadFile[];
+  // Added later; older exports don't have them and older Runways ignore them.
+  // Action sequences the playlists use, so playlists keep their actions.
+  actionSequences?: ActionSequence[];
+  spotify?: LibraryBundleSpotify;
 }
 
 /** add = import as new copies; merge = add missing songs to same-named
@@ -1079,6 +1095,8 @@ export interface LibraryBundlePreview {
   playlists: Array<{ name: string; trackCount: number; existsAlready: boolean }>;
   trackCount: number;
   padCount: number;
+  spotifyPlaylistCount?: number;
+  waveformCount?: number;
 }
 
 export interface LibraryImportReport {
@@ -1092,6 +1110,10 @@ export interface LibraryImportReport {
   padsAdded: number;
   padsReplaced: number;
   missingFiles: string[];
+  spotifyPlaylistsAdded?: number;
+  spotifySongsUpdated?: number;   // Spotify songs that gained a key / trims / 0:00
+  waveformsAdded?: number;
+  actionSequencesAdded?: number;
 }
 
 // IPC channel names — keeping a const enum for typo safety

@@ -87,20 +87,23 @@ function loadWave(uri: string): Wave | null {
   return null;
 }
 
+function saveNow(): void {
+  if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+  if (dirty.size === 0) return;
+  try { fs.mkdirSync(dir(), { recursive: true }); } catch { /* ignore */ }
+  for (const uri of dirty) {
+    const w = waves.get(uri);
+    const id = idOf(uri);
+    if (!w || !id) continue;
+    const body = JSON.stringify({ v: 1, binSec: BIN_SEC, durationSec: w.durationSec, key: w.key, keyMiss: w.keyMiss, beats: w.beats, peaks: w.peaks.map(v => (v < 0 ? -1 : Math.round(v * 1000))) });
+    try { fs.writeFileSync(path.join(dir(), `${id}.json`), body); } catch { /* disk full etc.: try next time */ }
+  }
+  dirty.clear();
+}
+
 function saveSoon(): void {
   if (saveTimer) return;
-  saveTimer = setTimeout(() => {
-    saveTimer = null;
-    try { fs.mkdirSync(dir(), { recursive: true }); } catch { /* ignore */ }
-    for (const uri of dirty) {
-      const w = waves.get(uri);
-      const id = idOf(uri);
-      if (!w || !id) continue;
-      const body = JSON.stringify({ v: 1, binSec: BIN_SEC, durationSec: w.durationSec, key: w.key, keyMiss: w.keyMiss, beats: w.beats, peaks: w.peaks.map(v => (v < 0 ? -1 : Math.round(v * 1000))) });
-      try { fs.writeFileSync(path.join(dir(), `${id}.json`), body); } catch { /* disk full etc.: try next time */ }
-    }
-    dirty.clear();
-  }, SAVE_DEBOUNCE_MS);
+  saveTimer = setTimeout(() => { saveTimer = null; saveNow(); }, SAVE_DEBOUNCE_MS);
 }
 
 /** Share of the song heard; with `edgesSec`, of just its first and last `edgesSec` seconds. */
@@ -408,6 +411,61 @@ export function spotifyWaveformKeys(uris: string[]): Record<string, SpotifyKeyGu
     if (typeof u !== 'string') continue;
     const k = loadWave(u)?.key;
     if (k) res[u] = k;
+  }
+  return res;
+}
+
+// ── Moving waveforms between computers (config export, playlist export) ──
+
+/** Where waveform captures are kept, after writing out anything still in memory. */
+export function spotifyWaveformFolder(): string {
+  saveNow();
+  return dir();
+}
+
+/** Every saved waveform, by Spotify track id, exactly as stored on disk. */
+export function spotifyWaveformExportAll(): Record<string, unknown> {
+  saveNow();
+  const out: Record<string, unknown> = {};
+  let names: string[] = [];
+  try { names = fs.readdirSync(dir()); } catch { return out; }
+  for (const name of names) {
+    const m = name.match(/^([A-Za-z0-9]+)\.json$/);
+    if (!m) continue;
+    try { out[m[1]] = JSON.parse(fs.readFileSync(path.join(dir(), name), 'utf8')); } catch { /* skip a damaged file */ }
+  }
+  return out;
+}
+
+const heardBins = (raw: unknown): number => {
+  const peaks = (raw as { peaks?: unknown })?.peaks;
+  return Array.isArray(peaks) ? peaks.reduce((n: number, v) => n + (typeof v === 'number' && v >= 0 ? 1 : 0), 0) : -1;
+};
+
+/**
+ * Brings in waveforms from another computer. A song with no waveform here
+ * takes the imported one; a song that has one keeps whichever has heard
+ * more of the song. Never touches a song that is being recorded right now.
+ */
+export function spotifyWaveformImport(entries: Record<string, unknown>): { added: number; updated: number; kept: number } {
+  saveNow();
+  const res = { added: 0, updated: 0, kept: 0 };
+  try { fs.mkdirSync(dir(), { recursive: true }); } catch { /* ignore */ }
+  for (const [id, raw] of Object.entries(entries ?? {})) {
+    if (!/^[A-Za-z0-9]+$/.test(id)) continue;
+    const incoming = heardBins(raw);
+    if (incoming < 0 || typeof (raw as { durationSec?: unknown }).durationSec !== 'number') continue;
+    const uri = `spotify:track:${id}`;
+    const file = path.join(dir(), `${id}.json`);
+    let local = -1;
+    try { local = heardBins(JSON.parse(fs.readFileSync(file, 'utf8'))); } catch { /* none here yet */ }
+    if (anchor?.uri === uri || incoming <= local) { res.kept++; continue; }
+    try {
+      fs.writeFileSync(file, JSON.stringify(raw));
+      waves.delete(uri);
+      missing.delete(uri);
+      if (local < 0) res.added++; else res.updated++;
+    } catch { /* disk full etc. */ }
   }
   return res;
 }

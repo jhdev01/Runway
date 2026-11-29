@@ -6,13 +6,17 @@ import * as https from 'https';
 import { ConfigStore } from './configStore';
 import { scanFolder, scanPadFolder, readTrackMetadata } from './fileScanner';
 import { relinkConfig } from './relink';
-import { exportLibraryBundle, readBundle, previewBundle, applyBundle } from './libraryBundle';
+import { exportLibraryBundle, readBundle, previewBundle, applyBundle, readBundleWaveforms } from './libraryBundle';
 import { IPC, type PpRequest, type PpResponse, type PcoRequest, type PcoResponse, type AppConfig, type RelinkReport, type TraySnapshot, type LibraryImportMode } from '../shared/types';
 import { runSpotifyTimingTest } from './spotifyTimingTest';
 import { spotifyPlayer } from './spotifyPlayer';
 import { stopFastSpotifyVolume } from './spotifyVolume';
 import { openStoreLink, findPurchases, appleStoreLookup } from './purchases';
-import { spotifyWaveformEnable, spotifyWaveformStatus, spotifyWaveformGet, spotifyWaveformCoverage, spotifyWaveformKeys, spotifyWaveformShutdown } from './spotifyWaveform';
+import { spotifyWaveformEnable, spotifyWaveformStatus, spotifyWaveformGet, spotifyWaveformCoverage, spotifyWaveformKeys, spotifyWaveformShutdown, spotifyWaveformExportAll, spotifyWaveformImport, spotifyWaveformFolder } from './spotifyWaveform';
+
+// Extra data packed into a config export beside the settings themselves
+// (Spotify waveform captures). Removed again on import.
+const EXPORT_EXTRAS_KEY = '__runwayExport';
 import type { SpotifyPlayerCommand } from '../shared/types';
 import { spotifyConnect, spotifyHealth, spotifyStatus, spotifyDisconnect, spotifyReadPlaylist, spotifyListPlaylists, spotifyFetchArt } from './spotifyAccount';
 import { RemoteServer, listLanUrls, listNetworkInterfaces, type RemoteSnapshot } from './remoteServer';
@@ -487,7 +491,7 @@ function registerIpcHandlers() {
   // another machine. Audio files are NOT copied — those live in
   // userData/audio and userData/pads and the user re-imports them
   // manually after restoring.
-  ipcMain.handle(IPC.CONFIG_EXPORT, async (): Promise<{ ok: boolean; path?: string; reason?: string }> => {
+  ipcMain.handle(IPC.CONFIG_EXPORT, async (): Promise<{ ok: boolean; path?: string; reason?: string; waveforms?: number }> => {
     if (!mainWindow) return { ok: false, reason: 'No window' };
     const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
     const result = await dialog.showSaveDialog(mainWindow, {
@@ -497,9 +501,13 @@ function registerIpcHandlers() {
     });
     if (result.canceled || !result.filePath) return { ok: false, reason: 'Cancelled' };
     try {
-      const json = JSON.stringify(config.read(), null, 2);
+      // Waveform captures of Spotify songs live in their own files, not in
+      // config.json. They ride along in the export under one extra key so
+      // the backup is still a single file; Import puts them back.
+      const spotifyWaveforms = spotifyWaveformExportAll();
+      const json = JSON.stringify({ ...config.read(), [EXPORT_EXTRAS_KEY]: { v: 1, spotifyWaveforms } }, null, 2);
       await fs.promises.writeFile(result.filePath, json, 'utf8');
-      return { ok: true, path: result.filePath };
+      return { ok: true, path: result.filePath, waveforms: Object.keys(spotifyWaveforms).length };
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       return { ok: false, reason: msg };
@@ -511,7 +519,7 @@ function registerIpcHandlers() {
   // from the new file. Audio file paths in the imported config may not
   // exist on this machine — those tracks will show as "missing" in the
   // playlist UI until re-imported.
-  ipcMain.handle(IPC.CONFIG_IMPORT, async (): Promise<{ ok: boolean; reason?: string; report?: RelinkReport }> => {
+  ipcMain.handle(IPC.CONFIG_IMPORT, async (): Promise<{ ok: boolean; reason?: string; report?: RelinkReport; waveforms?: number }> => {
     if (!mainWindow) return { ok: false, reason: 'No window' };
     const open = await dialog.showOpenDialog(mainWindow, {
       title: 'Import Runway config',
@@ -545,7 +553,7 @@ function registerIpcHandlers() {
       cancelId: 1,
       title: 'Import Runway config',
       message: 'Replace your current Runway config?',
-      detail: 'This overwrites every setting — playlists, services, MIDI bindings, ProPresenter setup, and defaults — with the imported file. Audio files are not affected. Tracks whose file paths don\'t exist on this machine will show as missing until re-imported.',
+      detail: 'This overwrites every setting — playlists, services, MIDI bindings, ProPresenter setup, and defaults — with the imported file. Song keys, trims and Spotify waveforms in the file come with it. Audio files are not affected. Tracks whose file paths don\'t exist on this machine will show as missing until re-imported.',
     });
     if (confirm.response !== 0) return { ok: false, reason: 'Cancelled' };
     // Stash a timestamped backup of the current config before overwriting,
@@ -556,8 +564,17 @@ function registerIpcHandlers() {
     } catch {
       // Backup is best-effort. If the current file doesn't exist, just proceed.
     }
+    // Waveform captures packed into the export (see CONFIG_EXPORT): take
+    // them out so they never end up inside config.json.
+    const extras = (parsed as Record<string, unknown>)[EXPORT_EXTRAS_KEY] as { spotifyWaveforms?: Record<string, unknown> } | undefined;
+    delete (parsed as Record<string, unknown>)[EXPORT_EXTRAS_KEY];
     try {
       config.write(parsed as AppConfig);
+      let waveforms = 0;
+      if (extras?.spotifyWaveforms && typeof extras.spotifyWaveforms === 'object') {
+        const w = spotifyWaveformImport(extras.spotifyWaveforms);
+        waveforms = w.added + w.updated;
+      }
       // Auto re-link: the imported config's absolute paths embed the OTHER
       // machine's username / library location, so they won't resolve here.
       // Re-point tracks and pads (by filename) to this computer's managed
@@ -567,7 +584,7 @@ function registerIpcHandlers() {
       // anything kept outside the managed library.
       const { config: relinked, report } = relinkConfig(config.read(), managedLibraryDirs());
       if (report.changed) config.write(relinked);
-      return { ok: true, report };
+      return { ok: true, report, waveforms };
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       return { ok: false, reason: msg };
@@ -599,7 +616,7 @@ function registerIpcHandlers() {
     });
     if (pick.canceled || pick.filePaths.length === 0) return { ok: false, reason: 'Cancelled' };
     try {
-      const res = await exportLibraryBundle(config.read(), pick.filePaths[0], app.getVersion());
+      const res = await exportLibraryBundle(config.read(), pick.filePaths[0], app.getVersion(), { waveformsDir: spotifyWaveformFolder() });
       return { ok: true, ...res };
     } catch (err) {
       return { ok: false, reason: err instanceof Error ? err.message : String(err) };
@@ -639,6 +656,9 @@ function registerIpcHandlers() {
       );
       const { config: relinked, report: relink } = relinkConfig(next, managedLibraryDirs());
       config.write(relinked);
+      // Waveform captures of Spotify songs that came in the folder.
+      const wf = spotifyWaveformImport(readBundleWaveforms(args.bundleDir));
+      report.waveformsAdded = wf.added + wf.updated;
       return { ok: true, report, relink };
     } catch (err) {
       return { ok: false, reason: err instanceof Error ? err.message : String(err) };

@@ -2727,7 +2727,7 @@ function BackupSection() {
     setStatus(null);
     try {
       const res = await window.runway!.config.export();
-      if (res.ok) setStatus({ kind: 'ok', msg: `Exported to ${res.path}` });
+      if (res.ok) setStatus({ kind: 'ok', msg: `Exported to ${res.path}` + (res.waveforms ? ` with ${res.waveforms} Spotify waveform${res.waveforms === 1 ? '' : 's'}.` : '') });
       else if (res.reason !== 'Cancelled') setStatus({ kind: 'err', msg: res.reason ?? 'Export failed' });
     } finally {
       setBusy(null);
@@ -2744,11 +2744,12 @@ function BackupSection() {
         // Import auto-re-links to this machine's library. Report the result
         // so a clean "copy config + audio folder" migration reads as done,
         // and a partial one points the operator at the fix.
+        const wf = res.waveforms ? ` ${res.waveforms} Spotify waveform${res.waveforms === 1 ? '' : 's'} added.` : '';
         if (res.report) {
-          setStatus({ kind: relinkMsg(res.report).kind, msg: `Config imported. ${relinkMsg(res.report).msg}` });
+          setStatus({ kind: relinkMsg(res.report).kind, msg: `Config imported.${wf} ${relinkMsg(res.report).msg}` });
           if (hasMissing(res.report)) setMissingReport(res.report);
         } else {
-          setStatus({ kind: 'ok', msg: 'Config imported.' });
+          setStatus({ kind: 'ok', msg: `Config imported.${wf}` });
         }
       } else if (res.reason !== 'Cancelled') {
         setStatus({ kind: 'err', msg: res.reason ?? 'Import failed' });
@@ -2768,7 +2769,10 @@ function BackupSection() {
         const miss = res.missingFiles?.length ?? 0;
         setStatus({
           kind: miss ? 'err' : 'ok',
-          msg: `Exported ${res.playlists} playlist${res.playlists === 1 ? '' : 's'} and ${res.tracks} song${res.tracks === 1 ? '' : 's'} to ${res.bundleDir}.`
+          msg: `Exported ${res.playlists} playlist${res.playlists === 1 ? '' : 's'} and ${res.tracks} song${res.tracks === 1 ? '' : 's'}`
+            + (res.spotifyPlaylists ? `, ${res.spotifyPlaylists} Spotify playlist${res.spotifyPlaylists === 1 ? '' : 's'}` : '')
+            + (res.waveforms ? `, ${res.waveforms} Spotify waveform${res.waveforms === 1 ? '' : 's'}` : '')
+            + ` to ${res.bundleDir}.`
             + (miss ? ` ${miss} file${miss === 1 ? ' was' : 's were'} missing on this computer and couldn't be included.` : ''),
         });
       } else if (res.reason !== 'Cancelled') {
@@ -2810,6 +2814,10 @@ function BackupSection() {
       if (r.playlistsMerged) bits.push(`merged ${r.playlistsMerged}`);
       if (r.playlistsReplaced) bits.push(`replaced ${r.playlistsReplaced}`);
       if (r.tracksAdded) bits.push(`${r.tracksAdded} new song${r.tracksAdded === 1 ? '' : 's'}`);
+      if (r.spotifyPlaylistsAdded) bits.push(`${r.spotifyPlaylistsAdded} Spotify playlist${r.spotifyPlaylistsAdded === 1 ? '' : 's'}`);
+      if (r.spotifySongsUpdated) bits.push(`keys and trims for ${r.spotifySongsUpdated} Spotify song${r.spotifySongsUpdated === 1 ? '' : 's'}`);
+      if (r.waveformsAdded) bits.push(`${r.waveformsAdded} Spotify waveform${r.waveformsAdded === 1 ? '' : 's'}`);
+      if (r.actionSequencesAdded) bits.push(`${r.actionSequencesAdded} action sequence${r.actionSequencesAdded === 1 ? '' : 's'}`);
       const summary = `Imported: ${bits.join(', ') || 'nothing changed'}.`;
       if (res.relink && hasMissing(res.relink)) {
         setStatus({ kind: 'err', msg: `${summary} Some audio is still missing.` });
@@ -2847,7 +2855,7 @@ function BackupSection() {
   return (
     <>
       <section className="settings-section">
-        <div className="settings-section-title">Backup &amp; restore<InfoTip>Export saves your playlists, services, weekly pattern, MIDI assignments, ProPresenter setup and defaults to one file. To move to a new computer, copy this file <em>and</em> your audio and pad folders, then Import here. Runway reconnects every song and pad and keeps all keys, trims, fades and playlists. If a song shows as missing later, use “Fix missing audio files”.</InfoTip></div>
+        <div className="settings-section-title">Backup &amp; restore<InfoTip>Export saves everything except the audio files to one file: playlists, services, weekly schedule, action sequences, MIDI assignments, ProPresenter setup and defaults, every song’s key, trims, fades and 0:00, your Spotify playlists with their song settings and artwork, and the Spotify waveforms Runway has captured. To move to a new computer, copy this file <em>and</em> your audio and pad folders, then Import here. Runway reconnects every song and pad. Spotify itself needs signing in again on the new computer. If a song shows as missing later, use “Fix missing audio files”.</InfoTip></div>
         <div style={{ display: 'flex', gap: 10, marginTop: 14, alignItems: 'center', flexWrap: 'wrap' }}>
           <button className="btn-secondary" onClick={onExport} disabled={busy !== null}>
             {busy === 'export' ? 'Exporting…' : 'Export config…'}
@@ -2861,7 +2869,7 @@ function BackupSection() {
         </div>
         <div className="settings-field-label" style={{ marginTop: 18 }}>
           Playlists + audio
-          <InfoTip>Export every playlist with its song and pad files into one folder. Copy that folder to another computer (USB drive, AirDrop, shared drive) and import it there. On import you choose to add, merge or replace playlists.</InfoTip>
+          <InfoTip>Export every playlist with its song and pad files into one folder. It also carries each song’s key, trims, fades and 0:00, the action sequences the playlists use, your Spotify playlists with their song settings and artwork, and captured Spotify waveforms. Copy that folder to another computer (USB drive, AirDrop, shared drive) and import it there. On import you choose to add, merge or replace playlists. Keys and trims already set on that computer are kept unless you choose Replace.</InfoTip>
         </div>
         <div style={{ display: 'flex', gap: 10, marginTop: 10, alignItems: 'center', flexWrap: 'wrap' }}>
           <button className="btn-secondary" onClick={onExportLibrary} disabled={busy !== null}>
@@ -2974,6 +2982,8 @@ function LibraryImportModal({ preview, busy, onCancel, onChoose }: {
         <div style={{ fontSize: 13, color: 'var(--text-dim)', lineHeight: 1.45, marginBottom: 12 }}>
           {preview.playlists.length} playlist{preview.playlists.length === 1 ? '' : 's'}, {preview.trackCount} song
           {preview.trackCount === 1 ? '' : 's'}{preview.padCount ? `, ${preview.padCount} pads` : ''}
+          {preview.spotifyPlaylistCount ? `, ${preview.spotifyPlaylistCount} Spotify playlist${preview.spotifyPlaylistCount === 1 ? '' : 's'}` : ''}
+          {preview.waveformCount ? `, ${preview.waveformCount} Spotify waveform${preview.waveformCount === 1 ? '' : 's'}` : ''}
           {preview.exportedAt ? ` — exported ${new Date(preview.exportedAt).toLocaleString()}` : ''}.
           {existing > 0 && ` ${existing} of these playlist${existing === 1 ? '' : 's'} already exist here.`}
         </div>
