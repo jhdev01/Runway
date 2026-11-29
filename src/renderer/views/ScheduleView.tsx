@@ -39,7 +39,6 @@ export function ScheduleView() {
   const [patternSettingsId, setPatternSettingsId] = useState<string | null>(null);
   // List view (new look): one day at a time, picked from the week strip.
   const [pickedDate, setPickedDate] = useState<string | null>(null);
-  const [patternOpen, setPatternOpen] = useState(() => (useAppStore.getState().config.weeklyPattern ?? []).length === 0);
 
   // Group services by date — show next 14 days
   const upcoming = useMemo(() => {
@@ -113,16 +112,69 @@ export function ScheduleView() {
       enabled: true,
     };
     updateConfig({ weeklyPattern: [...weeklyPattern, newRow] });
+    refillFromPattern();
+  };
+
+  // Upcoming services that came from a weekly row: same weekday and start
+  // time, not armed or playing yet. "Saturday always matches Saturday", so
+  // changing the weekly row changes these too. Special events (dates that
+  // don't match a weekly row) are never touched.
+  const servicesFromRow = (row: WeeklyPatternEntry) => {
+    const today = todayISO();
+    return useAppStore.getState().config.services.filter(svc =>
+      svc.date >= today
+      && svc.status === 'scheduled'
+      && !svc.isRehearsal
+      && new Date(svc.date + 'T00:00:00').getDay() === row.dayOfWeek
+      && svc.startTime === row.startTime);
+  };
+  // Removing services because their weekly row changed: no "deleted"
+  // marker, so turning the row back on brings them back.
+  const dropServices = (ids: string[]) => {
+    if (ids.length === 0) return;
+    const drop = new Set(ids);
+    updateConfig({ services: useAppStore.getState().config.services.filter(x => !drop.has(x.id)) });
+  };
+  const refillFromPattern = () => {
+    if (useAppStore.getState().config.weeklyPatternMode !== 'auto_rotate') return;
+    const days = Math.max(1, Math.min(60, useAppStore.getState().config.defaults.autoScheduleDaysAhead ?? 2));
+    window.setTimeout(() => generateServicesFromPattern(days), 0);
   };
 
   const onRemovePatternRow = (id: string) => {
+    const row = weeklyPattern.find(p => p.id === id);
     updateConfig({ weeklyPattern: weeklyPattern.filter(p => p.id !== id) });
+    if (row) dropServices(servicesFromRow(row).map(x => x.id));
   };
 
   const onUpdatePatternRow = (id: string, patch: Partial<WeeklyPatternEntry>) => {
+    const row = weeklyPattern.find(p => p.id === id);
     updateConfig({
       weeklyPattern: weeklyPattern.map(p => p.id === id ? { ...p, ...patch } : p),
     });
+    if (!row) return;
+    const next = { ...row, ...patch };
+    // Turned off, or moved to another day: its upcoming services go, and
+    // (if still on) the new day's are made fresh.
+    if (!next.enabled || next.dayOfWeek !== row.dayOfWeek) {
+      dropServices(servicesFromRow(row).map(x => x.id));
+      refillFromPattern();
+      return;
+    }
+    if (!row.enabled && next.enabled) { refillFromPattern(); return; }
+    const carry: Partial<ServiceInstance> = {};
+    if ('name' in patch) carry.name = next.name;
+    if ('startTime' in patch) carry.startTime = next.startTime;
+    if ('preServicePlaylistId' in patch) carry.preServicePlaylistId = next.preServicePlaylistId;
+    if ('spotifyPlaylistId' in patch) { carry.spotifyPlaylistId = next.spotifyPlaylistId; carry.spotifyPlaylistName = next.spotifyPlaylistName; }
+    if ('postServicePlaylistId' in patch) carry.postServicePlaylistId = next.postServicePlaylistId;
+    if ('autoStartTargetSec' in patch) carry.autoStartTargetSec = next.autoStartTargetSec ?? useAppStore.getState().config.defaults.autoStartTargetSec;
+    if ('disablePadBridge' in patch) carry.disablePadBridge = next.disablePadBridge;
+    if ('proPresenterOverride' in patch) carry.proPresenterOverride = next.proPresenterOverride;
+    if ('preActionSequenceIdOverride' in patch) carry.preActionSequenceIdOverride = next.preActionSequenceIdOverride;
+    if ('postActionSequenceIdOverride' in patch) carry.postActionSequenceIdOverride = next.postActionSequenceIdOverride;
+    if (Object.keys(carry).length === 0) return;
+    for (const svc of servicesFromRow(row)) upsertService({ ...svc, ...carry });
   };
 
   const runGenerate = (
@@ -152,130 +204,17 @@ export function ScheduleView() {
 
   return (
     <div className="schedule-view">
-      <div className={`sched-content ${scheduleMode === 'list' ? 'with-aside' : ''}`}>
+      <div className="sched-content">
 
-        <section className="sched-section">
-          <div className="sched-section-header">
-            <div>
-              <div className="sched-section-title">Upcoming services<InfoTip>The next two weeks. Each card sets its own first-song key.</InfoTip></div>
-            </div>
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-              {upcomingCount > 0 && (
-                <button
-                  className={`btn-secondary ${confirmClearAll ? 'btn-confirm-danger' : ''}`}
-                  onClick={onClearAll}
-                  title="Delete every upcoming service. The weekly pattern won't add them back."
-                >
-                  {confirmClearAll
-                    ? `Click again to clear (${upcomingCount})`
-                    : `Clear all (${upcomingCount})`}
-                </button>
-              )}
-              <div className="runway-view-switch" role="group" aria-label="Schedule view">
-                {(['list', 'day'] as const).map(m => (
-                  <button key={m} type="button" className={scheduleMode === m ? 'on' : ''} onClick={() => setScheduleMode(m)}>
-                    {m === 'list' ? 'List' : 'Day'}
-                  </button>
-                ))}
-              </div>
-              <button className="btn-primary" onClick={() => onAddService()}>+ Add service</button>
-            </div>
-          </div>
-
-          {scheduleMode === 'day' ? (
-            <ScheduleDayView onEdit={(id) => {
-              setScheduleMode('list');
-              window.setTimeout(() => document.querySelector(`[data-service-id="${id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 120);
-            }} />
-          ) : (() => {
-            const today = todayISO();
-            const addDays = (iso: string, n: number) => {
-              const d = new Date(iso + 'T00:00:00'); d.setDate(d.getDate() + n);
-              const p2 = (x: number) => String(x).padStart(2, '0');
-              return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
-            };
-            const week = Array.from({ length: 7 }, (_, i) => addDays(today, i));
-            const laterDates = Object.keys(upcoming).filter(d => d > week[6]);
-            const firstWithServices = Object.keys(upcoming)[0];
-            const sel = pickedDate && (pickedDate === 'later' || pickedDate >= today) ? pickedDate
-              : firstWithServices && firstWithServices <= week[6] ? firstWithServices
-              : firstWithServices ? 'later' : today;
-            const dayList = sel === 'later'
-              ? laterDates.flatMap(d => upcoming[d])
-              : (upcoming[sel] ?? []);
-            const relLabel = (d: string) => d === today ? 'Today' : d === addDays(today, 1) ? 'Tomorrow' : null;
-            const eyebrow = sel === 'later' ? 'Later' : [relLabel(sel), formatDateLong(sel)].filter(Boolean).join(' · ');
-            return (
-              <>
-                <div className="sched-a-week" role="tablist" aria-label="Days">
-                  {week.map(d => {
-                    const n = upcoming[d]?.length ?? 0;
-                    const dt = new Date(d + 'T00:00:00');
-                    return (
-                      <button key={d} type="button" role="tab" aria-selected={sel === d}
-                        className={`sched-a-day ${sel === d ? 'on' : ''}`} onClick={() => setPickedDate(d)}>
-                        <span className="dow">{d === today ? 'Today' : dt.toLocaleDateString([], { weekday: 'short' })}</span>
-                        <span className="num">{dt.getDate()}</span>
-                        <span className={`cnt ${n ? 'has' : ''}`}>{n ? `${n} service${n === 1 ? '' : 's'}` : '—'}</span>
-                      </button>
-                    );
-                  })}
-                  {laterDates.length > 0 && (
-                    <button type="button" role="tab" aria-selected={sel === 'later'}
-                      className={`sched-a-day ${sel === 'later' ? 'on' : ''}`} onClick={() => setPickedDate('later')}>
-                      <span className="dow">Later</span>
-                      <span className="num">+</span>
-                      <span className="cnt has">{laterDates.reduce((t, d) => t + upcoming[d].length, 0)} more</span>
-                    </button>
-                  )}
-                </div>
-                <div className="sched-a-dayhead">
-                  <div className="sched-a-eyebrow">{eyebrow}</div>
-                  <div className="sched-a-title">{dayList.length === 0 ? 'No services' : `${dayList.length} service${dayList.length === 1 ? '' : 's'}`}</div>
-                </div>
-                {dayList.length === 0 ? (
-                  <div className="sched-a-empty">
-                    Nothing scheduled{sel === 'later' ? ' later' : ' on this day'}.
-                    {sel !== 'later' && <button className="btn-secondary" onClick={() => onAddService(sel)}>+ Add a service on this day</button>}
-                  </div>
-                ) : dayList.map(svc => (
-                  <div key={svc.id} data-service-id={svc.id}>
-                    {sel === 'later' && <div className="sched-a-later-date">{formatDateLong(svc.date)}</div>}
-                    <ServiceCard
-                      service={svc}
-                      onEditKey={() => setKeyEditingServiceId(svc.id)}
-                      onUpdate={patch => upsertService({ ...svc, ...patch })}
-                      onDelete={() => deleteService(svc.id)}
-                      onDuplicate={(date, startTime) => {
-                        upsertService({
-                          ...svc,
-                          id: generateId(),
-                          name: svc.name && date === svc.date ? `${svc.name} (copy)` : svc.name,
-                          date,
-                          startTime,
-                          status: 'scheduled',
-                          calculatedStartTime: undefined,
-                          isRehearsal: undefined,
-                        });
-                        setPickedDate(date);
-                      }}
-                    />
-                  </div>
-                ))}
-              </>
-            );
-          })()}
-        </section>
-
-        {(patternOpen || scheduleMode !== 'list') && (
         <section className="sched-section sched-pattern-section">
           <div className="sched-section-header">
             <div>
               <div className="sched-section-title">
-                Weekly pattern
+                Every week
                 <InfoTip>
-                  Service times that repeat every week. Checked rows become
-                  services when Runway opens and every hour after.
+                  Your regular service times. Each day matches the same day
+                  every week: change Saturday here and every upcoming Saturday
+                  follows. Use Special event for a one-off date.
                   {weeklyPatternMode === 'auto_rotate'
                     ? ' Recurring: today’s and tomorrow’s services appear on their own.'
                     : ' Manual: services appear only when you click a Load button.'}
@@ -532,47 +471,159 @@ export function ScheduleView() {
                   );
                 })
               )}
-              <button className="pattern-add-service" onClick={onAddPatternRow}>+ Add service time</button>
+              <button className="pattern-add-service" onClick={onAddPatternRow}>+ Add a {dayName(activeDayOfWeek)} service</button>
             </div>
           </div>
         </section>
-        )}
+        <section className="sched-section">
+          <div className="sched-section-header">
+            <div>
+              <div className="sched-section-title">Coming up<InfoTip>The actual services for the next days: your weekly times plus any special events. Each one sets its own first-song key, since songs change week to week.</InfoTip></div>
+            </div>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              {upcomingCount > 0 && (
+                <button
+                  className={`btn-secondary ${confirmClearAll ? 'btn-confirm-danger' : ''}`}
+                  onClick={onClearAll}
+                  title="Delete every upcoming service. The weekly pattern won't add them back."
+                >
+                  {confirmClearAll
+                    ? `Click again to clear (${upcomingCount})`
+                    : `Clear all (${upcomingCount})`}
+                </button>
+              )}
+              <div className="runway-view-switch" role="group" aria-label="Schedule view">
+                {(['list', 'day'] as const).map(m => (
+                  <button key={m} type="button" className={scheduleMode === m ? 'on' : ''} onClick={() => setScheduleMode(m)}>
+                    {m === 'list' ? 'List' : 'Day'}
+                  </button>
+                ))}
+              </div>
+              <button className="btn-secondary" onClick={() => onAddService()} title="A one-off service on a specific date, like Christmas Eve">+ Special event</button>
+            </div>
+          </div>
+
+          {scheduleMode === 'day' ? (
+            <ScheduleDayView onEdit={(id) => {
+              setScheduleMode('list');
+              window.setTimeout(() => document.querySelector(`[data-service-id="${id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 120);
+            }} />
+          ) : (() => {
+            const today = todayISO();
+            const addDays = (iso: string, n: number) => {
+              const d = new Date(iso + 'T00:00:00'); d.setDate(d.getDate() + n);
+              const p2 = (x: number) => String(x).padStart(2, '0');
+              return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
+            };
+            const week = Array.from({ length: 7 }, (_, i) => addDays(today, i));
+            const laterDates = Object.keys(upcoming).filter(d => d > week[6]);
+            const firstWithServices = Object.keys(upcoming)[0];
+            const sel = pickedDate && (pickedDate === 'later' || pickedDate >= today) ? pickedDate
+              : firstWithServices && firstWithServices <= week[6] ? firstWithServices
+              : firstWithServices ? 'later' : today;
+            const dayList = sel === 'later'
+              ? laterDates.flatMap(d => upcoming[d])
+              : (upcoming[sel] ?? []);
+            const relLabel = (d: string) => d === today ? 'Today' : d === addDays(today, 1) ? 'Tomorrow' : null;
+            const eyebrow = sel === 'later' ? 'Later' : [relLabel(sel), formatDateLong(sel)].filter(Boolean).join(' · ');
+            return (
+              <>
+                <div className="sched-a-week" role="tablist" aria-label="Days">
+                  {week.map(d => {
+                    const n = upcoming[d]?.length ?? 0;
+                    const dt = new Date(d + 'T00:00:00');
+                    return (
+                      <button key={d} type="button" role="tab" aria-selected={sel === d}
+                        className={`sched-a-day ${sel === d ? 'on' : ''}`} onClick={() => setPickedDate(d)}>
+                        <span className="dow">{d === today ? 'Today' : dt.toLocaleDateString([], { weekday: 'short' })}</span>
+                        <span className="num">{dt.getDate()}</span>
+                        <span className={`cnt ${n ? 'has' : ''}`}>{n ? `${n} service${n === 1 ? '' : 's'}` : (() => {
+                          const w = weeklyPattern.filter(p => p.enabled && p.dayOfWeek === dt.getDay()).length;
+                          return w ? `${w} weekly` : '—';
+                        })()}</span>
+                      </button>
+                    );
+                  })}
+                  {laterDates.length > 0 && (
+                    <button type="button" role="tab" aria-selected={sel === 'later'}
+                      className={`sched-a-day ${sel === 'later' ? 'on' : ''}`} onClick={() => setPickedDate('later')}>
+                      <span className="dow">Later</span>
+                      <span className="num">+</span>
+                      <span className="cnt has">{laterDates.reduce((t, d) => t + upcoming[d].length, 0)} more</span>
+                    </button>
+                  )}
+                </div>
+                <div className="sched-a-dayhead">
+                  <div className="sched-a-eyebrow">{eyebrow}</div>
+                  <div className="sched-a-title">{dayList.length > 0 ? `${dayList.length} service${dayList.length === 1 ? '' : 's'}` : (() => {
+                    const w = sel === 'later' ? 0 : weeklyPattern.filter(p => p.enabled && p.dayOfWeek === new Date(sel + 'T00:00:00').getDay()).length;
+                    return w ? `${w} weekly service${w === 1 ? '' : 's'}` : 'No services';
+                  })()}</div>
+                </div>
+                {dayList.length === 0 ? (
+                  (() => {
+                    // A day the weekly schedule covers but that isn't made yet.
+                    const dow = sel === 'later' ? -1 : new Date(sel + 'T00:00:00').getDay();
+                    const due = weeklyPattern
+                      .filter(p => p.enabled && p.dayOfWeek === dow)
+                      .sort((x, y) => x.startTime.localeCompare(y.startTime));
+                    if (due.length > 0) {
+                      return (
+                        <div className="sched-a-empty sched-a-due">
+                          <div className="sched-a-due-head">Every {dayName(dow)}</div>
+                          {due.map(p => (
+                            <div key={p.id} className="sched-a-due-row">
+                              <strong>{formatTime12h(parseTime(p.startTime))}</strong>
+                              <span>{p.name || playlists.find(pl => pl.id === p.preServicePlaylistId)?.name || (p.spotifyPlaylistName ? `${p.spotifyPlaylistName} · Spotify` : 'No playlist')}</span>
+                            </div>
+                          ))}
+                          <div className="sched-a-due-note">
+                            {weeklyPatternMode === 'auto_rotate'
+                              ? 'Shows up here on its own a day or two before, ready to set the key.'
+                              : 'Press Load this week under Every week to schedule it.'}
+                          </div>
+                          <button className="btn-secondary" onClick={() => onAddService(sel)}>+ Special event on this day</button>
+                        </div>
+                      );
+                    }
+                    return (
+                      <div className="sched-a-empty">
+                        Nothing scheduled{sel === 'later' ? ' later' : ' on this day'}.
+                        {sel !== 'later' && <button className="btn-secondary" onClick={() => onAddService(sel)}>+ Special event on this day</button>}
+                      </div>
+                    );
+                  })()
+                ) : dayList.map(svc => (
+                  <div key={svc.id} data-service-id={svc.id}>
+                    {sel === 'later' && <div className="sched-a-later-date">{formatDateLong(svc.date)}</div>}
+                    <ServiceCard
+                      service={svc}
+                      onEditKey={() => setKeyEditingServiceId(svc.id)}
+                      onUpdate={patch => upsertService({ ...svc, ...patch })}
+                      onDelete={() => deleteService(svc.id)}
+                      onDuplicate={(date, startTime) => {
+                        upsertService({
+                          ...svc,
+                          id: generateId(),
+                          name: svc.name && date === svc.date ? `${svc.name} (copy)` : svc.name,
+                          date,
+                          startTime,
+                          status: 'scheduled',
+                          calculatedStartTime: undefined,
+                          isRehearsal: undefined,
+                        });
+                        setPickedDate(date);
+                      }}
+                    />
+                  </div>
+                ))}
+              </>
+            );
+          })()}
+        </section>
+
 
       </div>
-      {scheduleMode === 'list' && (
-        <aside className="sched-a-aside">
-          <div className="sched-a-aside-head">
-            <span>Weekly pattern</span>
-            <span className={`sched-a-mode ${weeklyPatternMode === 'auto_rotate' ? 'auto' : ''}`}>
-              {weeklyPatternMode === 'auto_rotate' ? 'Adds services automatically' : 'Manual'}
-            </span>
-          </div>
-          {weeklyPattern.length === 0 ? (
-            <div className="sched-a-aside-note">No weekly times yet. Add the times you meet every week and Runway schedules them for you.</div>
-          ) : (
-            [...weeklyPattern]
-              .sort((x, y) => x.dayOfWeek - y.dayOfWeek || x.startTime.localeCompare(y.startTime))
-              .map(p => (
-                <button key={p.id} type="button" className={`sched-a-pat ${p.enabled ? '' : 'off'}`}
-                  onClick={() => { setActiveDayOfWeek(p.dayOfWeek); setPatternOpen(true); window.setTimeout(() => document.querySelector('.sched-pattern-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60); }}
-                  title={p.enabled ? 'Edit this weekly time' : 'Off: kept, but adds no services. Click to edit'}>
-                  <span className="d">{dayName(p.dayOfWeek).slice(0, 3)}</span>
-                  <span className="t">
-                    <strong>{formatTime12h(parseTime(p.startTime))}</strong>
-                    <span>{p.name || playlists.find(pl => pl.id === p.preServicePlaylistId)?.name || (p.spotifyPlaylistName ? `${p.spotifyPlaylistName} · Spotify` : 'No playlist')}</span>
-                  </span>
-                  <span className="chev" aria-hidden>›</span>
-                </button>
-              ))
-          )}
-          <button type="button" className="sched-a-pat-edit" onClick={() => { setPatternOpen(o => !o); window.setTimeout(() => document.querySelector('.sched-pattern-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60); }}>
-            {patternOpen ? 'Hide pattern editor' : 'Edit weekly pattern'}
-          </button>
-          <div className="sched-a-aside-foot">
-            Services from the pattern appear in the schedule on their own. Deleting one blocks that time slot so it doesn’t come back.
-          </div>
-        </aside>
-      )}
 
       {ppPatternModalId && (() => {
         const row = weeklyPattern.find(p => p.id === ppPatternModalId);
@@ -745,6 +796,7 @@ function ServiceCard({ service, onEditKey, onUpdate, onDelete, onDuplicate }: {
   onDuplicate?: (date: string, startTime: string) => void;
 }) {
   const [dupOpen, setDupOpen] = useState(false);
+  const weeklyPattern = useAppStore(s => s.config.weeklyPattern);
   const playlists = useAppStore(s => s.config.playlists);
   const tracks = useAppStore(s => s.config.tracks);
   const allServices = useAppStore(s => s.config.services);
@@ -909,6 +961,13 @@ function ServiceCard({ service, onEditKey, onUpdate, onDelete, onDuplicate }: {
                   aria-label="Service name"
                   onChange={e => onUpdate({ name: e.target.value || undefined })}
                 />
+                {!service.isRehearsal && (() => {
+                  const dow = new Date(service.date + 'T00:00:00').getDay();
+                  const weekly = weeklyPattern.some(p => p.enabled && p.dayOfWeek === dow && p.startTime === service.startTime);
+                  return weekly
+                    ? <span className="svc-a-origin weekly" title="From your weekly schedule. Change it under Every week to change every week.">Every {dayName(dow)}</span>
+                    : <span className="svc-a-origin special" title="A one-off service on this date only">Special event</span>;
+                })()}
               </div>
               <div className="svc-a-info">
                 <span className="svc-a-lbl">Before</span>
