@@ -700,6 +700,15 @@ export class ServiceController {
     state.setCurrentRunway(null);
   }
 
+  /**
+   * Quick Test for a Spotify playlist: plays it now from the top, song by
+   * song with the playlist's crossfade settings, the way a Spotify
+   * post-service does. Nothing to land, so no timing is involved.
+   */
+  async quickPlaySpotify(spotifyPlaylistId: string): Promise<{ ok: boolean; reason?: string; warning?: string }> {
+    return this.startSpotifyPostService(spotifyPlaylistId);
+  }
+
   /** Stop a post-service playback and clear the runway. */
   stopPostService(fadeSec = 1.5) {
     const state = this.store.getState();

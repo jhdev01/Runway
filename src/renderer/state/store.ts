@@ -274,7 +274,9 @@ interface AppStoreState {
   // Rehearsal — creates a temp service starting `secondsFromNow` from now,
   // returns its id. Marks isRehearsal=true so the controller cleans it up.
   createRehearsalService: (opts: {
-    preServicePlaylistId: string;
+    preServicePlaylistId?: string;
+    spotifyPlaylistId?: string;
+    spotifyPlaylistName?: string;
     postServicePlaylistId?: string;
     firstSongKey?: KeyName;
     secondsFromNow: number;
@@ -1578,6 +1580,8 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
       date,
       startTime,
       preServicePlaylistId: opts.preServicePlaylistId,
+      spotifyPlaylistId: opts.spotifyPlaylistId,
+      spotifyPlaylistName: opts.spotifyPlaylistName,
       postServicePlaylistId: opts.postServicePlaylistId,
       firstSongKey: opts.firstSongKey,
       setlist: [],

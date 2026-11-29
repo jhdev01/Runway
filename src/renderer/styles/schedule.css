@@ -1014,3 +1014,20 @@ input.svc-a-name:focus { outline: none; border-color: var(--accent); color: var(
 .sched-hour span { font-family: var(--font-ui); font-size: 12px; font-weight: 600; }
 .sched-day-key { display: inline-flex; min-width: 28px; height: 22px; padding: 0 7px; align-items: center; justify-content: center; border-radius: 6px; font-family: 'IBM Plex Mono', monospace; font-size: 12px; font-weight: 700; }
 .sched-block-group { border-radius: 12px; }
+
+/* Duplicate a service */
+.dup-modal { width: 440px; max-width: calc(100vw - 32px); }
+.dup-body { display: flex; flex-direction: column; gap: 14px; }
+.dup-quick { display: flex; gap: 8px; flex-wrap: wrap; }
+.dup-fields { display: grid; grid-template-columns: 1.3fr 1fr; gap: 12px; }
+.dup-fields label { display: flex; flex-direction: column; gap: 6px; }
+.dup-fields label span { font-size: 12px; font-weight: 600; color: var(--text-dim); }
+.dup-fields input {
+  height: 40px; padding: 0 12px; border-radius: 10px; font-size: 14px;
+  background: #0d0f12; border: 1px solid var(--border-bright); color: var(--text);
+  color-scheme: dark; font-family: var(--font-ui);
+}
+.dup-when { font-family: var(--font-display); font-weight: 700; font-size: 16px; }
+.dup-warn { padding: 8px 12px; border-radius: 10px; font-size: 13px; color: #fcd34d; background: rgba(245, 165, 36, 0.10); border: 1px solid rgba(245, 165, 36, 0.4); }
+.dup-actions { display: flex; justify-content: flex-end; gap: 8px; padding: 14px 20px 18px; }
+.dup-actions .btn-primary:disabled { opacity: 0.4; cursor: not-allowed; }

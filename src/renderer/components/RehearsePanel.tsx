@@ -50,6 +50,13 @@ export function RehearsePanel() {
   const allPlaylists = playlists;
   const prePlaylists = playlists.filter(p => p.kind === 'pre');
   const postPlaylists = playlists.filter(p => p.kind === 'post');
+  // Imported Spotify playlists (Library › Spotify). Picked as "spotify:<id>".
+  const spotifyCache = useAppStore(s => s.config.spotify?.playlistCache);
+  const spotifyPlaylists = Object.entries(spotifyCache ?? {})
+    .filter(([, pl]) => pl.ok)
+    .map(([id, pl]) => ({ id, name: pl.name ?? 'Spotify playlist', count: pl.tracks?.length ?? 0 }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const spotifyIdOf = (v: string) => (v.startsWith('spotify:') ? v.slice(8) : null);
 
   const [quickPlaylistId, setQuickPlaylistId] = useState(allPlaylists[0]?.id ?? '');
   const [quickLandInKey, setQuickLandInKey] = useState<KeyName | ''>('');
@@ -72,9 +79,15 @@ export function RehearsePanel() {
   // null out serviceId so the "is it Quick Play?" check has to exclude
   // them, otherwise hitting Start Post-Service makes the Quick Test
   // button flip to "Stop" and disable the playlist picker.
-  const isQuickPlaying = currentRunway?.serviceId === null
+  // A Spotify Quick Test plays like a Spotify post-service, so it is
+  // recognised by the playlist it was started with.
+  const [quickSpotifyId, setQuickSpotifyId] = useState<string | null>(null);
+  const isQuickSpotify = !!quickSpotifyId
+    && !!currentRunway?.isPostService
+    && currentRunway.spotifyPost?.playlistId === quickSpotifyId;
+  const isQuickPlaying = isQuickSpotify || (currentRunway?.serviceId === null
     && !currentRunway.isPostService
-    && (currentRunway.phase === 'music' || currentRunway.phase === 'pad');
+    && (currentRunway.phase === 'music' || currentRunway.phase === 'pad'));
 
   useEffect(() => {
     const known = new Set(services.map(s => s.id));
@@ -89,11 +102,20 @@ export function RehearsePanel() {
   const onQuickPlay = async () => {
     setQuickError(null);
     if (isQuickPlaying) {
-      controller.stopQuickPlay();
+      if (isQuickSpotify) controller.stopPostService(0.8);
+      else controller.stopQuickPlay();
+      setQuickSpotifyId(null);
       return;
     }
     if (!quickPlaylistId) {
       setQuickError('Pick a playlist first.');
+      return;
+    }
+    const spQuick = spotifyIdOf(quickPlaylistId);
+    if (spQuick) {
+      const r = await controller.quickPlaySpotify(spQuick);
+      if (!r.ok) setQuickError(r.reason ?? 'Failed to start');
+      else setQuickSpotifyId(spQuick);
       return;
     }
     const result = await controller.quickPlayPlaylist(quickPlaylistId, {
@@ -109,11 +131,14 @@ export function RehearsePanel() {
       setScheduledError('Pick a pre-service playlist first.');
       return;
     }
+    const spPre = spotifyIdOf(playlistId);
     // Note: when secondsFromNow < leadMinutes*60, the runway "should have started"
     // some seconds ago. The controller handles this by jumping into the runway
     // at the right track + offset so the music ends at the right moment. No reject.
     const id = createRehearsalService({
-      preServicePlaylistId: playlistId,
+      preServicePlaylistId: spPre ? undefined : playlistId,
+      spotifyPlaylistId: spPre ?? undefined,
+      spotifyPlaylistName: spPre ? spotifyPlaylists.find(p => p.id === spPre)?.name : undefined,
       postServicePlaylistId: postPlaylistId || undefined,
       firstSongKey: firstSongKey || undefined,
       secondsFromNow,
@@ -181,13 +206,26 @@ export function RehearsePanel() {
                 disabled={isQuickPlaying}
               >
                 <option value="">— pick a playlist —</option>
-                {allPlaylists.map(p => (
-                  <option key={p.id} value={p.id}>
-                    {p.name} ({p.kind === 'pre' ? 'Pre' : p.kind === 'post' ? 'Post' : 'Special'} · {p.trackIds.length} tracks)
-                  </option>
-                ))}
+                <optgroup label="Runway playlists">
+                  {allPlaylists.map(p => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} ({p.kind === 'pre' ? 'Pre' : p.kind === 'post' ? 'Post' : 'Special'} · {p.trackIds.length} tracks)
+                    </option>
+                  ))}
+                </optgroup>
+                {spotifyPlaylists.length > 0 && (
+                  <optgroup label="Spotify playlists">
+                    {spotifyPlaylists.map(p => (
+                      <option key={p.id} value={`spotify:${p.id}`}>{p.name} (Spotify · {p.count} songs)</option>
+                    ))}
+                  </optgroup>
+                )}
               </select>
-              <select
+              {spotifyIdOf(quickPlaylistId) ? (
+                <div style={{ color: 'var(--text-faint)', fontSize: 12 }}>
+                  Plays in the Spotify app, in playlist order, with this playlist’s crossfade settings.
+                </div>
+              ) : <select
                 style={inputStyle}
                 value={quickLandInKey}
                 onChange={e => setQuickLandInKey(e.target.value as KeyName | '')}
@@ -196,7 +234,7 @@ export function RehearsePanel() {
               >
                 <option value="">Land in any key (playlist order)</option>
                 {ALL_KEYS.map(k => <option key={k} value={k}>Land in {k}</option>)}
-              </select>
+              </select>}
               <button
                 onClick={onQuickPlay}
                 style={{
@@ -249,7 +287,14 @@ export function RehearsePanel() {
                 <span style={labelStyle}>Pre-service playlist</span>
                 <select style={inputStyle} value={playlistId} onChange={e => setPlaylistId(e.target.value)}>
                   <option value="">— pick one —</option>
-                  {prePlaylists.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                  <optgroup label="Runway playlists">
+                    {prePlaylists.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                  </optgroup>
+                  {spotifyPlaylists.length > 0 && (
+                    <optgroup label="Spotify playlists">
+                      {spotifyPlaylists.map(p => <option key={p.id} value={`spotify:${p.id}`}>{p.name} (Spotify)</option>)}
+                    </optgroup>
+                  )}
                 </select>
               </label>
 
@@ -257,7 +302,14 @@ export function RehearsePanel() {
                 <span style={labelStyle}>Post-service (optional)</span>
                 <select style={inputStyle} value={postPlaylistId} onChange={e => setPostPlaylistId(e.target.value)}>
                   <option value="">— none —</option>
-                  {postPlaylists.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                  <optgroup label="Runway playlists">
+                    {postPlaylists.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                  </optgroup>
+                  {spotifyPlaylists.length > 0 && (
+                    <optgroup label="Spotify playlists">
+                      {spotifyPlaylists.map(p => <option key={p.id} value={`spotify:${p.id}`}>{p.name} (Spotify)</option>)}
+                    </optgroup>
+                  )}
                 </select>
               </label>
 

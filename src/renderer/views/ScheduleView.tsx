@@ -246,6 +246,19 @@ export function ScheduleView() {
                       onEditKey={() => setKeyEditingServiceId(svc.id)}
                       onUpdate={patch => upsertService({ ...svc, ...patch })}
                       onDelete={() => deleteService(svc.id)}
+                      onDuplicate={(date, startTime) => {
+                        upsertService({
+                          ...svc,
+                          id: generateId(),
+                          name: svc.name && date === svc.date ? `${svc.name} (copy)` : svc.name,
+                          date,
+                          startTime,
+                          status: 'scheduled',
+                          calculatedStartTime: undefined,
+                          isRehearsal: undefined,
+                        });
+                        setPickedDate(date);
+                      }}
                     />
                   </div>
                 ))}
@@ -724,12 +737,14 @@ export function ScheduleView() {
   );
 }
 
-function ServiceCard({ service, onEditKey, onUpdate, onDelete }: {
+function ServiceCard({ service, onEditKey, onUpdate, onDelete, onDuplicate }: {
   service: ServiceInstance;
   onEditKey: () => void;
   onUpdate: (patch: Partial<ServiceInstance>) => void;
   onDelete: () => void;
+  onDuplicate?: (date: string, startTime: string) => void;
 }) {
+  const [dupOpen, setDupOpen] = useState(false);
   const playlists = useAppStore(s => s.config.playlists);
   const tracks = useAppStore(s => s.config.tracks);
   const allServices = useAppStore(s => s.config.services);
@@ -921,6 +936,9 @@ function ServiceCard({ service, onEditKey, onUpdate, onDelete }: {
                 </div>
                 <div className="svc-a-buttons">
                   <button type="button" className="btn-secondary" onClick={() => setSettingsOpen(true)} title="Time, name, playlists, actions, ProPresenter, pad bridge">Edit</button>
+                  {onDuplicate && (
+                    <button type="button" className="btn-secondary" onClick={() => setDupOpen(true)} title="Copy this service, with its playlists, key and actions, to another day or time">Duplicate</button>
+                  )}
                   {(service.status === 'queued' || service.status === 'live') && (
                     <button type="button" className="btn-primary" onClick={() => useAppStore.getState().setView('live')}>Open Live</button>
                   )}
@@ -948,6 +966,15 @@ function ServiceCard({ service, onEditKey, onUpdate, onDelete }: {
           </>
         );
       })()}
+
+      {dupOpen && onDuplicate && (
+        <DuplicateServiceDialog
+          service={service}
+          allServices={allServices}
+          onClose={() => setDupOpen(false)}
+          onConfirm={(date, time) => { onDuplicate(date, time); setDupOpen(false); }}
+        />
+      )}
 
       {settingsOpen && (
       <div className="settings-modal-backdrop" onClick={() => setSettingsOpen(false)}>
@@ -1278,6 +1305,80 @@ function ServiceCard({ service, onEditKey, onUpdate, onDelete }: {
           onSave={(override) => onUpdate({ proPresenterOverride: override })}
         />
       )}
+    </div>
+  );
+}
+
+/** "Duplicate" on a service card: pick the day and start time for the copy. */
+function DuplicateServiceDialog({ service, allServices, onClose, onConfirm }: {
+  service: ServiceInstance;
+  allServices: ServiceInstance[];
+  onClose: () => void;
+  onConfirm: (date: string, startTime: string) => void;
+}) {
+  const today = todayISO();
+  const addDays = (iso: string, n: number) => {
+    const d = new Date(iso + 'T00:00:00');
+    d.setDate(d.getDate() + n);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
+  const [date, setDate] = useState(() => {
+    const next = addDays(service.date, 7);
+    return next < today ? today : next;
+  });
+  const [time, setTime] = useState(service.startTime);
+  const clash = allServices.find(s => s.date === date && s.startTime === time);
+  const past = date < today;
+  const quick: { label: string; date: string }[] = [
+    { label: 'Same day', date: service.date },
+    { label: 'Next day', date: addDays(service.date, 1) },
+    { label: 'Next week', date: addDays(service.date, 7) },
+  ];
+  return (
+    <div className="settings-modal-backdrop" onClick={onClose}>
+      <div className="settings-modal dup-modal" onClick={e => e.stopPropagation()}>
+        <div className="settings-modal-header">
+          <div>
+            <div className="settings-modal-title">Duplicate {service.name || 'service'}</div>
+            <div className="settings-modal-sub">Copies the playlists, key, last song, actions and ProPresenter settings.</div>
+          </div>
+          <button className="settings-modal-close" onClick={onClose} aria-label="Close">×</button>
+        </div>
+        <div className="settings-modal-body dup-body">
+          <div className="dup-quick">
+            {quick.map(q => (
+              <button key={q.label} type="button" className={`library-chip ${date === q.date ? 'on' : ''}`} onClick={() => {
+                setDate(q.date);
+                // Same day: move to the next free hour after this service.
+                if (q.date === service.date) {
+                  const [h, m] = service.startTime.split(':').map(Number);
+                  for (let add = 1; add < 24 - h; add++) {
+                    const t = `${String(h + add).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+                    if (!allServices.some(x => x.date === q.date && x.startTime === t)) { setTime(t); break; }
+                  }
+                }
+              }}>{q.label}</button>
+            ))}
+          </div>
+          <div className="dup-fields">
+            <label>
+              <span>Day</span>
+              <input type="date" value={date} min={today} onChange={e => e.target.value && setDate(e.target.value)} />
+            </label>
+            <label>
+              <span>Start time</span>
+              <input type="time" value={time} onChange={e => e.target.value && setTime(e.target.value)} />
+            </label>
+          </div>
+          <div className="dup-when">{formatDateLong(date)} at {formatTime12h(parseTime(time))}</div>
+          {clash && <div className="dup-warn">There’s already a service at this day and time{clash.name ? ` (${clash.name})` : ''}. Pick another time.</div>}
+          {past && <div className="dup-warn">That day has passed.</div>}
+        </div>
+        <div className="dup-actions">
+          <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
+          <button type="button" className="btn-primary" disabled={!!clash || past} onClick={() => onConfirm(date, time)}>Duplicate</button>
+        </div>
+      </div>
     </div>
   );
 }
