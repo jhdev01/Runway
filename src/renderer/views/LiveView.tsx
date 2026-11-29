@@ -38,6 +38,9 @@ function shortArmWarning(msg: string): string {
   return 'Arm failed';
 }
 
+/** "1 song", "2 songs". */
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
 export function LiveView() {
   const services = useAppStore(s => s.config.services);
   const tracks = useAppStore(s => s.config.tracks);
@@ -833,13 +836,13 @@ export function LiveView() {
       const edits = cfg.spotify?.trackEdits ?? {};
       const tot = (pl?.tracks ?? []).reduce((a, t) => a + t.durationMs / 1000, 0);
       keys = (pl?.tracks ?? []).map(t => edits[t.uri]?.key as KeyName | undefined);
-      out.push({ ok: !!pl, title: `Pre-service music: ${activeService.spotifyPlaylistName ?? 'Spotify playlist'}`, sub: pl ? `${pl.tracks?.length ?? 0} songs · ${formatDuration(tot)} for a ${Math.round(lead / 60)}-min runway` : 'Not imported. Import it in Playlists › Spotify.' });
+      out.push({ ok: !!pl, title: `Pre-service music: ${activeService.spotifyPlaylistName ?? 'Spotify playlist'}`, sub: pl ? `${plural(pl.tracks?.length ?? 0, 'song')} · ${formatDuration(tot)} for a ${Math.round(lead / 60)}-min runway` : 'Not imported. Import it in Playlists › Spotify.' });
     } else {
       const pl = activeService.preServicePlaylistId ? playlists.find(x => x.id === activeService.preServicePlaylistId) : undefined;
       const pts = (pl?.trackIds ?? []).map(id => tracks.find(t => t.id === id)).filter(Boolean) as typeof tracks;
       const tot = pts.reduce((a, t) => a + effectiveDuration(t), 0);
       keys = pts.map(t => t.key);
-      out.push({ ok: !!pl, title: pl ? `Pre-service music: ${pl.name}` : 'No pre-service music chosen', sub: pl ? `${pts.length} songs · ${formatDuration(tot)}${tot < lead ? ' · repeats to fill' : ''} for a ${Math.round(lead / 60)}-min runway` : 'Pick a playlist for this service in Schedule.' });
+      out.push({ ok: !!pl, title: pl ? `Pre-service music: ${pl.name}` : 'No pre-service music chosen', sub: pl ? `${plural(pts.length, 'song')} · ${formatDuration(tot)}${tot < lead ? ' · repeats to fill' : ''} for a ${Math.round(lead / 60)}-min runway` : 'Pick a playlist for this service in Schedule.' });
     }
     if (key) {
       const exact = keys.includes(key);
@@ -1074,13 +1077,11 @@ export function LiveView() {
             // post-service finishing phase — the pad-finishing panel
             // renders its own header.
             if (padAfterStart) return null;
-            // Suppress when the post-service-ready prompt is rendering.
-            // (active service exists but target has passed and we're not
-            // in pad/post-service phase.)
+            // Once the service has started there is nothing left to count
+            // down to: the post-service, pad-finishing and post-service-ready
+            // panels each say what's happening themselves.
             const targetPassed = activeService && targetMs > 0 && targetMs <= Date.now();
-            const padHolding = currentRunway?.phase === 'pad' && padOffMs > Date.now();
-            const postRolling = currentRunway?.isPostService && postServiceEndMs > Date.now();
-            if (targetPassed && !padHolding && !postRolling) return null;
+            if (targetPassed) return null;
             // No service today: the post-service / pad panels say what's happening.
             if (!activeService) return null;
             return (
@@ -1400,13 +1401,13 @@ export function LiveView() {
                 <div><strong>Music playing</strong> <span>· {currentRunway?.spotify ? currentRunway.spotify.playlistName : playlistInUse ? playlistInUse.name : ''}</span></div>
                 <div className="auto-start-detail">
                   {currentRunway
-                    ? `${currentRunway.spotify ? (runwayTruncation?.visibleSpotifySegments ?? currentRunway.spotify.segments).length : queueTracks.length} ${currentRunway.spotify ? 'songs' : 'tracks'} · ${formatDuration(currentRunway.totalSec)} runway`
+                    ? `${plural(currentRunway.spotify ? (runwayTruncation?.visibleSpotifySegments ?? currentRunway.spotify.segments).length : queueTracks.length, currentRunway.spotify ? 'song' : 'track')} · ${formatDuration(currentRunway.totalSec)} runway`
                     : 'manual playback'}
                 </div>
               </>
             ) : (
               <>
-                <div><strong>{isArmed ? 'Armed' : 'Idle'}</strong> <span>· {isArmed ? (currentRunway?.spotify ? `${currentRunway.spotify.segments.length} Spotify songs planned` : `${currentRunway?.trackIds.length} tracks loaded`) : 'no music playing'}</span></div>
+                <div><strong>{isArmed ? 'Armed' : 'Idle'}</strong> <span>· {isArmed ? (currentRunway?.spotify ? `${plural(currentRunway.spotify.segments.length, 'Spotify song')} planned` : `${plural(currentRunway?.trackIds.length ?? 0, 'track')} loaded`) : 'no music playing'}</span></div>
                 <div className="auto-start-detail">
                   {isArmed && currentRunway
                     ? `Music starts at ${new Date(currentRunway.musicStartMs).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
@@ -1439,7 +1440,7 @@ export function LiveView() {
             <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
               <div className="runway-title">
                 {currentRunway
-                  ? `${currentRunway.isPostService ? 'Post-Service' : 'Runway'} · ${currentRunway.spotify ? `Spotify · ${currentRunway.spotify.playlistName} · ${(runwayTruncation?.visibleSpotifySegments ?? currentRunway.spotify.segments).length} songs` : currentRunway.spotifyPost ? `Spotify · ${currentRunway.spotifyPost.playlistName}` : `${queueTracks.length} tracks`} · ${formatDuration(runwayTruncation?.effectiveTotalSec ?? currentRunway.totalSec)}`
+                  ? `${currentRunway.isPostService ? 'Post-Service' : 'Runway'} · ${currentRunway.spotify ? `Spotify · ${currentRunway.spotify.playlistName} · ${plural((runwayTruncation?.visibleSpotifySegments ?? currentRunway.spotify.segments).length, 'song')}` : currentRunway.spotifyPost ? `Spotify · ${currentRunway.spotifyPost.playlistName}` : plural(queueTracks.length, 'track')} · ${formatDuration(runwayTruncation?.effectiveTotalSec ?? currentRunway.totalSec)}`
                   : 'Runway · empty'}
                 {(currentRunway?.spotify || currentRunway?.spotifyPost) && <> <SpotifyBadge /></>}
               </div>
@@ -2059,7 +2060,7 @@ export function LiveView() {
                       if (pl.id.startsWith('spotify:')) {
                         const t = spotifyCache?.[pl.id.slice(8)]?.tracks ?? [];
                         const sec = t.reduce((a, x) => a + x.durationMs / 1000, 0);
-                        return { id: pl.id, name: pl.name.replace(/ · Spotify$/, ''), spotify: true, meta: t.length ? `${t.length} songs · ${formatDuration(sec)}` : 'Spotify' };
+                        return { id: pl.id, name: pl.name.replace(/ · Spotify$/, ''), spotify: true, meta: t.length ? `${plural(t.length, 'song')} · ${formatDuration(sec)}` : 'Spotify' };
                       }
                       const full = playlists.find(x => x.id === pl.id);
                       const ids = full?.trackIds ?? [];
