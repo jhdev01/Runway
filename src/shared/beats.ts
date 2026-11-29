@@ -74,6 +74,45 @@ function spectra(samples: Float32Array, hop: number): Float64Array[] {
   return out;
 }
 
+/**
+ * Onset strength over time (spectral flux with the slow trend removed),
+ * one value per ~23 ms hop. `lead` is how much to add to a frame's time so
+ * it lines up with the attack it caught. Used by the tempo map.
+ */
+export function onsetCurve(samples: Float32Array, rate: number): { flux: Float64Array; low: Float64Array; hopSec: number; lead: number } | null {
+  const hop = Math.max(64, Math.round(rate * 0.0232));
+  const hopSec = hop / rate;
+  if (samples.length < rate * 6) return null;
+  const spec = spectra(samples, hop);
+  if (spec.length < 50) return null;
+  // Low band (kick, bass: up to ~220 Hz) kept apart too: beats sit on it,
+  // off-beats (hi-hats, strums) mostly don't.
+  const lowTop = Math.max(3, Math.round((220 * N) / rate));
+  const onset = new Float64Array(spec.length), onsetLow = new Float64Array(spec.length);
+  for (let f = 1; f < spec.length; f++) {
+    let s = 0, sl = 0;
+    const a = spec[f], b = spec[f - 1];
+    for (let k = 2; k < N / 2; k++) {
+      const d = Math.log1p(100 * a[k]) - Math.log1p(100 * b[k]);
+      if (d > 0) { s += d; if (k <= lowTop) sl += d; }
+    }
+    onset[f] = s;
+    onsetLow[f] = sl;
+  }
+  const w = Math.round(1 / hopSec);
+  const detrend = (src: Float64Array) => {
+    const out = new Float64Array(src.length);
+    let acc = 0;
+    for (let i = 0; i < src.length; i++) {
+      acc += src[i];
+      if (i >= w) acc -= src[i - w];
+      out[i] = Math.max(0, src[i] - acc / Math.min(i + 1, w));
+    }
+    return out;
+  };
+  return { flux: detrend(onset), low: detrend(onsetLow), hopSec, lead: (0.75 * N) / rate };
+}
+
 /** Analyse `samples` (mono) that start at `offsetSec` in the song. */
 export function analyzeBeats(samples: Float32Array, rate: number, offsetSec = 0): BeatInfo | null {
   const hop = Math.max(64, Math.round(rate * 0.0232));
