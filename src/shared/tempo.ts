@@ -39,7 +39,12 @@ export interface TempoMap {
   confidence?: number;
   /** Seconds of audio the detection heard (detected maps only). */
   heardSec?: number;
+  /** Detector version (detected maps only); older saved maps are re-detected. */
+  v?: number;
 }
+
+/** Bumped when detection changes enough that saved results should be redone. */
+export const TEMPO_ALGO = 2;
 
 export const BPM_MIN = 40;
 export const BPM_MAX = 220;
@@ -250,13 +255,15 @@ export function analyzeTempoMap(samples: Float32Array, rate: number, offsetSec =
     let e = 0;
     for (let i = a; i < b; i++) e += flux[i];
     if (e / (b - a) < energyThr) continue;   // quiet: nothing to measure
-    const r = bestTempo(flux, hopSec, a, b, g * 0.72, g * 1.28, 0.25);
+    // Only ±15 %: wider let a shuffle or triplet feel read as 3/4 or 4/3 of
+    // the tempo (100 heard as 75), which showed up as false tempo changes.
+    const r = bestTempo(flux, hopSec, a, b, g * 0.86, g * 1.16, 0.25);
     if (r && r.sharp > 1.15) wins.push({ c: (a + b) / 2, bpm: r.bpm, sharp: r.sharp });
     if (b === nF) break;
   }
   if (wins.length === 0) {
     const start = bestPhase(place, hopSec, 0, nF, g);
-    return { sections: [{ startSec: round3(toSec(Math.max(0, start))), bpm: round1(g) }], confidence: 0.2, heardSec: Math.round(nF * hopSec) };
+    return { sections: [{ startSec: round3(toSec(Math.max(0, start))), bpm: round1(g) }], confidence: 0.2, heardSec: Math.round(nF * hopSec), v: TEMPO_ALGO };
   }
   // Light smoothing: median of 3.
   const sm = wins.map((w, i) => ({ ...w, bpm: median([wins[i - 1]?.bpm ?? w.bpm, w.bpm, wins[i + 1]?.bpm ?? w.bpm]) }));
@@ -269,8 +276,8 @@ export function analyzeTempoMap(samples: Float32Array, rate: number, offsetSec =
     if (cur && Math.abs(sm[i].bpm - median(cur.vals)) <= median(cur.vals) * 0.018) { cur.to = i; cur.vals.push(sm[i].bpm); }
     else groups.push({ from: i, to: i, vals: [sm[i].bpm] });
   }
-  // A stretch needs 3 windows (~12 s) to count as steady; shorter ones are part of a change.
-  const steady = groups.filter(x => x.vals.length >= 3);
+  // A stretch needs 4 windows (~14 s) to count as steady; shorter ones are part of a change.
+  const steady = groups.filter(x => x.vals.length >= 4);
   type Raw = { aF: number; bF: number; bpm: number; bpmEnd?: number };
   const raw: Raw[] = [];
   const edge = (i: number) => sm[i].c;
@@ -311,11 +318,15 @@ export function analyzeTempoMap(samples: Float32Array, rate: number, offsetSec =
       }
     }
   }
-  // Merge neighbouring steady sections that ended up within 1.5 %.
-  for (let i = raw.length - 1; i > 0; i--) {
-    const a = raw[i - 1], b = raw[i];
-    if (a.bpmEnd === undefined && b.bpmEnd === undefined && Math.abs(a.bpm - b.bpm) <= a.bpm * 0.015) { a.bF = b.bF; raw.splice(i, 1); }
-  }
+  // Merge neighbouring steady sections that ended up within 3 % (a live
+  // band drifts that much without anyone calling it a tempo change).
+  const mergeSteady = () => {
+    for (let i = raw.length - 1; i > 0; i--) {
+      const a = raw[i - 1], b = raw[i];
+      if (a.bpmEnd === undefined && b.bpmEnd === undefined && Math.abs(a.bpm - b.bpm) <= a.bpm * 0.03) { a.bF = b.bF; raw.splice(i, 1); }
+    }
+  };
+  mergeSteady();
 
   // Several short steady bits in a row that keep moving the same way are
   // really one gradual change (a song speeding up over 30 s, say).
@@ -328,6 +339,26 @@ export function analyzeTempoMap(samples: Float32Array, rate: number, offsetSec =
       const first = raw[i], last = raw[j];
       raw.splice(i, j - i + 1, { aF: first.aF, bF: last.bF, bpm: first.bpm, bpmEnd: last.bpm });
     }
+  }
+
+  // Most songs hold one tempo, so a change has to earn its place: over its
+  // own stretch, its grid must land on the hits clearly better (12 %) than
+  // the song's main tempo does. Otherwise it's the main tempo.
+  if (raw.length > 1) {
+    const lenOf = (r: Raw) => r.bF - r.aF;
+    const byBpm = new Map<number, number>();
+    for (const r of raw) if (r.bpmEnd === undefined) byBpm.set(r.bpm, (byBpm.get(r.bpm) ?? 0) + lenOf(r));
+    const mainB = [...byBpm.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? g;
+    const perBeat = (aF: number, bF: number, bpm: number, bpmEnd?: number) => {
+      const ph = bestPhase(place, hopSec, aF, bF, bpm, bpmEnd);
+      const xs = gridFrames(aF + ph, bF, hopSec, bpm, bpmEnd);
+      return xs.length ? xs.reduce((a, x) => a + fluxAt(place, x), 0) / xs.length : 0;
+    };
+    for (const r of raw) {
+      if (r.bpmEnd === undefined && Math.abs(r.bpm - mainB) <= mainB * 0.03) continue;
+      if (perBeat(r.aF, r.bF, r.bpm, r.bpmEnd) < perBeat(r.aF, r.bF, mainB) * 1.12) { r.bpm = mainB; r.bpmEnd = undefined; }
+    }
+    mergeSteady();
   }
 
   // 5. Refine each steady section's tempo over its whole length: the tempo
@@ -387,6 +418,7 @@ export function analyzeTempoMap(samples: Float32Array, rate: number, offsetSec =
     sections,
     confidence: Math.round(Math.max(0, Math.min(1, (sharpAvg - 1.1) / 0.6)) * 100) / 100,
     heardSec: Math.round(nF * hopSec),
+    v: TEMPO_ALGO,
   };
 }
 
@@ -395,17 +427,30 @@ export function analyzeTempoMap(samples: Float32Array, rate: number, offsetSec =
  * of a Spotify song Runway heard) joined into one map, in time order.
  */
 export function joinMaps(parts: TempoMap[]): TempoMap | null {
-  const secs = parts.flatMap(p => p.sections).sort((a, b) => a.startSec - b.startSec);
+  if (parts.length === 0) return null;
+  // Each stretch was measured on its own, so one can read the same song at
+  // 3/4, 4/3, ½ or ×2 of the others. Line them up with the stretch heard longest.
+  const lead = parts.slice().sort((a, b) => (b.heardSec ?? 0) - (a.heardSec ?? 0))[0];
+  const ref = mainBpm(lead) ?? lead.sections[0]?.bpm;
+  const RATIOS = [1, 3 / 4, 4 / 3, 2 / 3, 3 / 2, 1 / 2, 2];
+  const fixed = parts.map(p => {
+    if (p === lead || !ref) return p;
+    const m = mainBpm(p) ?? p.sections[0]?.bpm;
+    if (!m) return p;
+    const r = RATIOS.find(x => Math.abs(m / x - ref) <= ref * 0.04);
+    return r && r !== 1 ? scaleMap(p, 1 / r) : p;
+  });
+  const secs = fixed.flatMap(p => p.sections).sort((a, b) => a.startSec - b.startSec);
   if (secs.length === 0) return null;
   const merged: TempoSection[] = [];
   for (const s of secs) {
     const prev = merged[merged.length - 1];
-    if (prev && prev.bpmEnd === undefined && s.bpmEnd === undefined && Math.abs(prev.bpm - s.bpm) <= prev.bpm * 0.012) continue;
+    if (prev && prev.bpmEnd === undefined && s.bpmEnd === undefined && Math.abs(prev.bpm - s.bpm) <= prev.bpm * 0.03) continue;
     merged.push(s);
   }
   const heard = parts.reduce((a, p) => a + (p.heardSec ?? 0), 0);
-  const conf = parts.length ? parts.reduce((a, p) => a + (p.confidence ?? 0) * (p.heardSec ?? 1), 0) / Math.max(1, parts.reduce((a, p) => a + (p.heardSec ?? 1), 0)) : 0;
-  return { sections: merged, confidence: Math.round(conf * 100) / 100, heardSec: heard };
+  const conf = parts.reduce((a, p) => a + (p.confidence ?? 0) * (p.heardSec ?? 1), 0) / Math.max(1, parts.reduce((a, p) => a + (p.heardSec ?? 1), 0));
+  return { sections: merged, confidence: Math.round(conf * 100) / 100, heardSec: heard, v: TEMPO_ALGO };
 }
 
 function round1(v: number) { return Math.round(v * 10) / 10; }

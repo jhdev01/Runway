@@ -154,10 +154,27 @@ export function SpotifyWaveformView({ track, edit, onChange, full = false, showN
     let lastWave = 0;
     const tick = async () => {
       try {
+        const sentAt = Date.now();
         const st = await window.runway.spotify.player({ op: 'state' });
         if (!alive) return;
         const onThis = st.ok && st.trackUri === track.uri && st.positionSec !== undefined;
-        setPh(onThis ? { pos: st.positionSec!, at: Date.now(), playing: st.playerState === 'playing' } : null);
+        // Spotify read its position somewhere during the call: the middle
+        // is the best guess (stamping it at the end made the click late).
+        const at = (sentAt + Date.now()) / 2;
+        const playing = st.playerState === 'playing';
+        setPh(prev => {
+          if (!onThis) return null;
+          const pos = st.positionSec!;
+          // Each reading wobbles by tens of ms. While it plays on, ease the
+          // clock toward the readings instead of jumping to each one, so the
+          // click stays steady; a real jump (seek) re-sets it at once.
+          if (prev && prev.playing && playing) {
+            const predicted = prev.pos + (at - prev.at) / 1000;
+            const err = pos - predicted;
+            if (Math.abs(err) < 0.25) return { pos: predicted + err * 0.15, at, playing };
+          }
+          return { pos, at, playing };
+        });
         if (!onThis && preview.current) void endPreview(false);
         const t = Date.now();
         if (t - lastWave > (onThis && st.playerState === 'playing' ? 1000 : 10_000)) {

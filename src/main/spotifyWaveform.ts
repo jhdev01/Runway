@@ -18,7 +18,7 @@ import { osa, num } from './spotifyTimingTest';
 import type { KeyName, SpotifyKeyGuess, SpotifyKeyMiss, SpotifyWaveform, SpotifyWaveformStatus } from '../shared/types';
 import { detectKey, extractKeyFeatures, scoreKeyFeatures } from '../shared/keyDetect';
 import { analyzeBeats, type BeatInfo } from '../shared/beats';
-import { analyzeTempoMap, joinMaps, mainBpm, type TempoMap } from '../shared/tempo';
+import { analyzeTempoMap, joinMaps, mainBpm, TEMPO_ALGO, type TempoMap } from '../shared/tempo';
 import { profileOf, noteMapOf } from '../shared/keyLearn';
 
 const BIN_SEC = 0.1;            // one waveform column per 0.1 s of song
@@ -41,7 +41,14 @@ interface Wave { durationSec: number; peaks: number[]; key?: SpotifyKeyGuess; ke
 const KEY_MIN_SEC = 15;        // need at least this much heard to guess
 const END_KEY_SEC = 30;        // the song's ending, for "ends in" keys
 interface Slot { data: Float32Array; filled: number }
-let keyBuf: { uri: string; rate: number; durSec: number; slots: Map<number, Slot> } | null = null;
+/**
+ * One unbroken stretch of captured sound. Spotify's playhead reading wobbles
+ * by up to ~0.15 s, so each buffer isn't placed by it on its own (that
+ * smeared the beats); buffers that follow on in time are kept back to back,
+ * and the stretch is placed by the average of all the readings.
+ */
+interface Run { startIdx: number; startWall: number; chunks: Array<{ data: Float32Array; wall: number }>; nextWall: number; errSum: number; errN: number }
+let keyBuf: { uri: string; rate: number; durSec: number; runs: Run[]; slots: Map<number, Slot> } | null = null;
 
 let enabled = false;
 let tap: ChildProcessWithoutNullStreams | null = null;
@@ -79,7 +86,9 @@ function loadWave(uri: string): Wave | null {
   try {
     const raw = JSON.parse(fs.readFileSync(path.join(dir(), `${id}.json`), 'utf8')) as { durationSec?: number; peaks?: number[]; key?: SpotifyKeyGuess; keyMiss?: SpotifyKeyMiss; beats?: BeatInfo; tempo?: TempoMap };
     if (typeof raw.durationSec === 'number' && Array.isArray(raw.peaks)) {
-      const w: Wave = { durationSec: raw.durationSec, peaks: raw.peaks.map(v => (v < 0 ? -1 : v / 1000)), key: raw.key, keyMiss: raw.keyMiss, beats: raw.beats, tempo: raw.tempo };
+      const w: Wave = { durationSec: raw.durationSec, peaks: raw.peaks.map(v => (v < 0 ? -1 : v / 1000)), key: raw.key, keyMiss: raw.keyMiss, beats: raw.beats,
+        // Tempos from an older detector are dropped and measured again.
+        tempo: raw.tempo?.v === TEMPO_ALGO ? raw.tempo : undefined };
       waves.set(uri, w);
       return w;
     }
@@ -165,19 +174,48 @@ function onPcm(wallMs: number, rate: number, b64: string): void {
   if (startSec < 0 || startSec > a.durSec) return;
   if (!keyBuf || keyBuf.uri !== a.uri || keyBuf.rate !== rate) {
     if (keyBuf) finishKey();
-    keyBuf = { uri: a.uri, rate, durSec: a.durSec, slots: new Map() };
+    keyBuf = { uri: a.uri, rate, durSec: a.durSec, runs: [], slots: new Map() };
   }
   const bytes = Buffer.from(b64, 'base64');
   const n = Math.floor(bytes.length / 2);
-  let idx = Math.round(startSec * rate);
-  for (let i = 0; i < n; i++, idx++) {
-    const sec = Math.floor(idx / rate);
-    let slot = keyBuf.slots.get(sec);
-    if (!slot) { slot = { data: new Float32Array(rate), filled: 0 }; keyBuf.slots.set(sec, slot); }
-    const off = idx - sec * rate;
-    if (slot.data[off] === 0) slot.filled++;
-    slot.data[off] = bytes.readInt16LE(i * 2) / 32768 || 1e-9;
+  if (n === 0) return;
+  const data = new Float32Array(n);
+  for (let i = 0; i < n; i++) data[i] = bytes.readInt16LE(i * 2) / 32768 || 1e-9;
+  const idx = startSec * rate;
+  const run = keyBuf.runs[keyBuf.runs.length - 1];
+  // Follows straight on from the last buffer (by the capture clock), and the
+  // playhead agrees to within 0.4 s: same stretch.
+  // Within a stretch each buffer goes where the capture clock (exact to
+  // ~1 ms) puts it after the stretch's first one.
+  const steady = run ? run.startIdx + ((wallMs - run.startWall) / 1000) * rate : 0;
+  if (run && Math.abs(wallMs - run.nextWall) < 40 && Math.abs(idx - steady) < 0.4 * rate) {
+    run.errSum += idx - steady;
+    run.errN++;
+    run.chunks.push({ data, wall: wallMs });
+  } else {
+    keyBuf.runs.push({ startIdx: idx, startWall: wallMs, chunks: [{ data, wall: wallMs }], nextWall: 0, errSum: 0, errN: 1 });
   }
+  keyBuf.runs[keyBuf.runs.length - 1].nextWall = wallMs + (n / rate) * 1000;
+}
+
+/** Writes the captured stretches into one-second slots by song position. */
+function placeRuns(kb: NonNullable<typeof keyBuf>): void {
+  for (const r of kb.runs) {
+    const base = r.startIdx + r.errSum / r.errN;
+    for (const { data: c, wall } of r.chunks) {
+      let idx = Math.round(base + ((wall - r.startWall) / 1000) * kb.rate);
+      for (let i = 0; i < c.length; i++, idx++) {
+        if (idx < 0) continue;
+        const sec = Math.floor(idx / kb.rate);
+        let slot = kb.slots.get(sec);
+        if (!slot) { slot = { data: new Float32Array(kb.rate), filled: 0 }; kb.slots.set(sec, slot); }
+        const off = idx - sec * kb.rate;
+        if (slot.data[off] === 0) slot.filled++;
+        slot.data[off] = c[i];
+      }
+    }
+  }
+  kb.runs = [];
 }
 
 function joinSlots(secs: number[], slots: Map<number, Slot>, rate: number): Float32Array {
@@ -195,6 +233,7 @@ function finishKey(): void {
   const kb = keyBuf;
   keyBuf = null;
   if (!kb) return;
+  placeRuns(kb);
   const full = [...kb.slots.entries()].filter(([, s]) => s.filled >= kb.rate * 0.8).map(([sec]) => sec).sort((x, y) => x - y);
   if (full.length < KEY_MIN_SEC) {
     const w = loadWave(kb.uri);
@@ -237,7 +276,7 @@ function finishKey(): void {
         .map(r => analyzeTempoMap(joinSlots(r, kb.slots, kb.rate), kb.rate, r[0]))
         .filter((m): m is TempoMap => !!m);
       const t = joinMaps(parts);
-      if (t && (!w.tempo || (t.heardSec ?? 0) >= (w.tempo.heardSec ?? 0))) {
+      if (t && (!w.tempo || w.tempo.v !== TEMPO_ALGO || (t.heardSec ?? 0) >= (w.tempo.heardSec ?? 0))) {
         w.tempo = t;
         console.log('[spotify-key] tempo', kb.uri, { bpm: mainBpm(t, kb.durSec), sections: t.sections.length, heardSec: t.heardSec });
       }
