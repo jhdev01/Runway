@@ -32,6 +32,8 @@ export function EnginesProvider({ children }: { children: React.ReactNode }) {
   if (!midiRef.current) midiRef.current = new MidiEngine();
   if (!controllerRef.current) {
     controllerRef.current = new ServiceController(audioRef.current, useAppStore);
+    // Preview harness only (?mock=1): lets screenshots / checks drive the controller.
+    if (new URLSearchParams(window.location.search).has('mock')) (window as unknown as { __rwController?: unknown }).__rwController = controllerRef.current;
     logOperatorActions(controllerRef.current);
   }
   if (!ppRef.current) ppRef.current = new PpClient(useAppStore.getState().config.proPresenterSync);

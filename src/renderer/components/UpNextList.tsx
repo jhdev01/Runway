@@ -25,9 +25,15 @@ export type UpNextRow =
       lands?: boolean;
     }
   | { kind: 'pad'; id: string; keyName?: KeyName; startMs: number; durSec: number; state: 'played' | 'current' | 'next'; note?: string }
-  | { kind: 'action'; id: string; icon: string; color: string; label: string; detail: string; atMs: number; past: boolean };
+  | { kind: 'action'; id: string; icon: string; color: string; label: string; detail: string; atMs: number; past: boolean; tag?: string; what?: string; name?: string; warn?: string };
 
 const timeOf = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+const inLabel = (ms: number) => {
+  const sec = Math.max(0, Math.round((ms - Date.now()) / 1000));
+  if (sec < 1) return 'now';
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+  return `in ${h ? `${h}:${String(m).padStart(2, '0')}` : m}:${String(s).padStart(2, '0')}`;
+};
 
 export function UpNextList({ rows, keyMode, showPlayed }: {
   rows: UpNextRow[];
@@ -46,8 +52,23 @@ export function UpNextList({ rows, keyMode, showPlayed }: {
           return (
             <div key={r.id} role="listitem" className={`upnext-action ${r.past ? 'past' : ''}`} title={r.detail}>
               <span className="upnext-action-icon" style={{ color: r.color, borderColor: r.color }}>{r.icon}</span>
-              <span className="upnext-action-label">{r.label}</span>
-              <span className="upnext-time">{timeOf(r.atMs)}</span>
+              <span className="upnext-action-text">
+                <span className="upnext-action-what">
+                  {r.tag && <span className="upnext-action-tag" style={{ color: r.color, background: `color-mix(in srgb, ${r.color} 15%, transparent)` }}>{r.tag}</span>}
+                  {r.what ?? r.label}
+                </span>
+                {(r.name || r.warn) && (
+                  <span className="upnext-action-sub">
+                    {r.name && <>“{r.name}”</>}
+                    {r.name && r.warn && ' · '}
+                    {r.warn && <span className="upnext-action-warn">{r.warn}</span>}
+                  </span>
+                )}
+              </span>
+              <span className="upnext-action-when">
+                <span className="upnext-time">{timeOf(r.atMs)}</span>
+                {!r.past && <small>{inLabel(r.atMs)}</small>}
+              </span>
             </div>
           );
         }

@@ -36,6 +36,26 @@ export const ACTION_META: Record<ActionPayload['type'], ActionTypeMeta> = {
  * tooltips and the vertical timeline. Reads off the payload, so e.g.
  * a midi_send shows "Yamaha P-125 · note_on ch1 60".
  */
+/**
+ * What an action does, in a plain sentence, ignoring the name the operator
+ * gave it (Live shows the name underneath). Display only.
+ */
+export function actionSummary(action: Action): string {
+  const p = action.payload;
+  switch (p.type) {
+    case 'arm_playlist':
+      return `Starts ${p.playlistName ?? 'a playlist'} as the next service’s music${p.fillWithMusic ? ', filled to the service' : ', played once through'}${p.fadeOutSec > 0 ? ` · fades what’s playing over ${p.fadeOutSec} s` : ''}`;
+    case 'change_setlist':
+      return `Swaps the playing music to ${p.playlistName ?? 'another playlist'}${p.fadeOutSec > 0 ? ` · ${p.fadeOutSec} s fade` : ' · cut'}`;
+    case 'spotify_play':
+      return `Plays ${p.trackTitle ? `“${p.trackTitle}”` : (p.playlistName ?? 'a playlist')} in Spotify${p.fadeInSec > 0 ? ` · fades in over ${p.fadeInSec} s` : ''}`;
+    case 'spotify_stop':
+      return `Stops Spotify${p.fadeOutSec > 0 ? ` · fades over ${p.fadeOutSec} s` : ''}`;
+    default:
+      return describeAction({ ...action, label: '' });
+  }
+}
+
 export function describeAction(action: Action): string {
   const p = action.payload;
   if (action.label) return action.label;

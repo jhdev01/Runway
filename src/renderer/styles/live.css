@@ -3010,3 +3010,26 @@
 .hero.hero-compact .hero-meta-item { min-width: 0; flex: none; }
 .hero.hero-compact .hero-meta-item.hero-last { flex: 0 1 auto; min-width: 150px; }
 .hero-last-text .hero-meta-label { overflow: hidden; text-overflow: ellipsis; }
+
+/* Post-service still playing while the next service counts down: a tile. */
+.hero-meta-item.hero-post-tile { flex-direction: row; align-items: center; gap: 14px; border-color: rgba(244, 114, 182, 0.45); background: #17141b; }
+.hero-post-tile-text { display: flex; flex-direction: column; gap: 2px; }
+.hero-post-tile .hero-meta-label { color: #f472b6; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.hero-post-tile .hero-meta-label i { width: 7px; height: 7px; border-radius: 50%; background: #f472b6; }
+.hero-post-tile-stop {
+  min-width: 34px; height: 34px; padding: 0 8px; border-radius: 9px; cursor: pointer;
+  border: 1px solid rgba(244, 114, 182, 0.5); background: rgba(244, 114, 182, 0.12); color: #fbcfe8;
+  display: grid; place-items: center; font: 700 12px var(--font-ui);
+}
+.hero-post-tile-stop:hover { background: rgba(244, 114, 182, 0.22); }
+.hero-post-tile-stop.confirm { background: #be185d; border-color: #be185d; color: #fff; }
+
+/* Action rows in the runway list: what it does first, the operator's name under it. */
+.upnext-action { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: center; gap: 12px; min-height: 48px; }
+.upnext-action-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.upnext-action-what { font-size: 14.5px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.upnext-action-tag { display: inline-block; font-size: 10.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; padding: 2px 7px; border-radius: 5px; margin-right: 8px; vertical-align: 1px; }
+.upnext-action-sub { font-size: 12.5px; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.upnext-action-warn { color: #fcd34d; }
+.upnext-action-when { display: flex; flex-direction: column; align-items: flex-end; }
+.upnext-action-when small { font-size: 12px; color: var(--text-dim); }

@@ -989,10 +989,43 @@ export class ServiceController {
    * Used by the "Start music early" button. No-op if not armed, already
    * playing, or if the service has already started.
    */
+  /** An Arm playlist / Change playlist action that is still switching the music. */
+  private actionSwapInFlight: Promise<void> | null = null;
+
   async startMusicEarly(): Promise<{ ok: boolean; reason?: string }> {
-    const state = this.store.getState();
-    const runway = state.currentRunway;
-    if (!runway || !runway.serviceId) return { ok: false, reason: 'No service armed' };
+    // An Arm playlist / Change playlist action firing at the same moment
+    // (common at the end of a post-service): let it finish first.
+    if (this.actionSwapInFlight) {
+      await Promise.race([this.actionSwapInFlight.catch(() => undefined), new Promise(r => window.setTimeout(r, 8000))]);
+    }
+    let state = this.store.getState();
+    let runway = state.currentRunway;
+    // Nothing armed for the next service yet, typically because the previous
+    // service's post-service is still playing (Runway or Spotify): fade that
+    // out and start the next service's own music now, filled to its start,
+    // the same way an Arm playlist action with Fill does.
+    if (!runway || !runway.serviceId || runway.isPostService) {
+      const now = Date.now();
+      const next = state.config.services
+        .filter(sv => !sv.isRehearsal && sv.status !== 'completed')
+        .map(sv => {
+          const d = new Date(sv.date + 'T00:00:00');
+          const [h, m] = sv.startTime.split(':').map(Number);
+          d.setHours(h, m, 0, 0);
+          return { sv, at: d.getTime() };
+        })
+        .filter(x => x.at > now + 5000)
+        .sort((a, b) => a.at - b.at)[0];
+      if (!next) return { ok: false, reason: 'No upcoming service to start music for' };
+      const pl = next.sv.spotifyPlaylistId ? `spotify:${next.sv.spotifyPlaylistId}` : next.sv.preServicePlaylistId;
+      if (!pl) return { ok: false, reason: 'The next service has no pre-service playlist' };
+      console.log('[start_early] from post-service / idle → next service', { serviceId: next.sv.id, playlist: pl });
+      await this.armPlaylistFromAction(pl, state.config.defaults.crossfadeSec ?? 2, true, next.sv.spotifyPlaylistName);
+      state = this.store.getState();
+      runway = state.currentRunway;
+      if (runway?.serviceId === next.sv.id) state.patchCurrentRunway({ startedEarly: true });
+      return runway?.serviceId === next.sv.id ? { ok: true } : { ok: false, reason: 'Couldn’t start the next service’s music' };
+    }
     if (runway.phase !== 'queued') return { ok: false, reason: 'Music has already started' };
     const remainingSec = (runway.targetMs - Date.now()) / 1000;
     if (remainingSec <= 5) return { ok: false, reason: 'Service is too close — start manually with Quick Test' };
@@ -1877,11 +1910,13 @@ export class ServiceController {
         log(`music ${p.op}`);
         return;
       case 'change_setlist':
-        await this.swapToPlaylist(p.playlistId, p.fadeOutSec);
+        this.actionSwapInFlight = this.swapToPlaylist(p.playlistId, p.fadeOutSec);
+        await this.actionSwapInFlight.finally(() => { this.actionSwapInFlight = null; });
         log(`change_setlist → ${p.playlistName ?? p.playlistId}`);
         return;
       case 'arm_playlist':
-        await this.armPlaylistFromAction(p.playlistId, p.fadeOutSec, p.fillWithMusic, p.playlistName);
+        this.actionSwapInFlight = this.armPlaylistFromAction(p.playlistId, p.fadeOutSec, p.fillWithMusic, p.playlistName);
+        await this.actionSwapInFlight.finally(() => { this.actionSwapInFlight = null; });
         log(`arm_playlist → ${p.playlistName ?? p.playlistId}${p.fillWithMusic ? ' (fill)' : ' (once)'}`);
         return;
       case 'spotify_play': {

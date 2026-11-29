@@ -21,7 +21,7 @@ import { RehearsePanel } from '../components/RehearsePanel';
 import { Toggle } from '../components/Toggle';
 import { UpNextList, NpWaveform, type UpNextRow } from '../components/UpNextList';
 import { trackEnvelope } from '../lib/landLearning';
-import { ACTION_META, describeAction, resolveActionFireMs } from '../lib/actionMeta';
+import { ACTION_META, actionSummary, describeAction, resolveActionFireMs } from '../lib/actionMeta';
 import { todayISO, formatTime12h, parseTime, formatDuration } from '../lib/format';
 import { keyColor, displayKey } from '@shared/music';
 import { effectiveDuration, resolveServiceFirstSongKey } from '@shared/types';
@@ -528,11 +528,18 @@ export function LiveView() {
         state: r.phase === 'pad' ? 'current' : r.phase === 'done' ? 'played' : 'next',
       });
     }
+    // Music-switching actions that fire together: only the last one matters.
+    const switching = (t: string) => t === 'arm_playlist' || t === 'change_setlist';
+    const sortedActs = armedActions.slice().sort((a, b) => a.fireMs - b.fireMs);
     for (const { action, fireMs } of armedActions) {
       const meta = ACTION_META[action.payload.type];
+      const twin = switching(action.payload.type) && sortedActs.some(o =>
+        o.action.id !== action.id && switching(o.action.payload.type) && Math.abs(o.fireMs - fireMs) < 1500);
       rows.push({
         kind: 'action', id: `a-${action.id}`, icon: meta.icon, color: meta.color,
         label: action.label || meta.label, detail: describeAction(action), atMs: fireMs, past: fireMs < now,
+        tag: meta.label, what: actionSummary(action), name: action.label || undefined,
+        warn: twin ? 'another action switches the music at the same moment: only one is needed' : undefined,
       });
     }
     const at = (x: UpNextRow) => (x.kind === 'action' ? x.atMs - 0.5 : x.startMs);
@@ -1086,7 +1093,10 @@ export function LiveView() {
             if (!activeService) return null;
             return (
               <div className="hero-label">
-                {waitingForMusic ? 'Music Starts In' : activeService ? 'Service Starts In' : 'No Service Selected'}
+                {waitingForMusic ? 'Music Starts In' : activeService
+                  ? (services.some(o => o.id !== activeService.id && !o.isRehearsal && o.date === activeService.date && o.startTime < activeService.startTime)
+                    ? 'Next Service Starts In' : 'Service Starts In')
+                  : 'No Service Selected'}
               </div>
             );
           })()}
@@ -1250,6 +1260,11 @@ export function LiveView() {
               the tiles would describe a service that is already over. */}
           {activeService && !padAfterStart && !(currentRunway?.isPostService && postServiceEndMs > Date.now() && targetMs <= Date.now()) && (
             <div className="hero-meta">
+              {/* A previous service's post-service still playing while the
+                  next service is counted down to: its own tile. */}
+              {isPostServiceRolling && postServiceEndMs > Date.now() && targetMs > Date.now() && (
+                <PostServiceTile endMs={postServiceEndMs} onStop={onStartPostService} confirmStop={confirmStopPost} />
+              )}
               {(() => {
                 // The last song before 0:00, once the runway is armed and its
                 // order is known. Display only.
@@ -1315,21 +1330,6 @@ export function LiveView() {
             </div>
           )}
 
-          {/* Post-service status pill — sits at the *bottom* of the hero
-              when a previous service's post-service is still rolling and
-              a future service is being counted down to. Below the
-              service-meta row so the next-service clock + target stay
-              visually primary; the pill is the ancillary "this audio is
-              still playing" status. */}
-          {isPostServiceRolling && postServiceEndMs > Date.now() && targetMs > Date.now() && (
-            <div className="post-service-pill-row post-service-pill-row-below">
-              <PostServicePill
-                endMs={postServiceEndMs}
-                onStop={onStartPostService}
-                confirmStop={confirmStopPost}
-              />
-            </div>
-          )}
 
           {/* Start-music-early — only meaningful while armed and waiting. */}
           {activeService
@@ -2271,6 +2271,37 @@ function PostServicePicker({ playlists, chosenId, defaultId, onPick, onClose }: 
           ))}
         </div>
       ))}
+    </div>
+  );
+}
+
+/** Post-service from the service before, still playing: a tile beside Target. */
+function PostServiceTile({ endMs, onStop, confirmStop }: {
+  endMs: number;
+  onStop: () => void;
+  confirmStop: boolean;
+}) {
+  const [remaining, setRemaining] = useState(() => Math.max(0, endMs - Date.now()));
+  useEffect(() => {
+    const id = window.setInterval(() => setRemaining(Math.max(0, endMs - Date.now())), 250);
+    return () => window.clearInterval(id);
+  }, [endMs]);
+  const totalSec = Math.floor(remaining / 1000);
+  const h = Math.floor(totalSec / 3600), m = Math.floor((totalSec % 3600) / 60), s = totalSec % 60;
+  const clock = h > 0 ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}` : `${m}:${String(s).padStart(2, '0')}`;
+  return (
+    <div className="hero-meta-item hero-post-tile">
+      <span className="hero-post-tile-text">
+        <span className="hero-meta-label"><i aria-hidden /> Post-service ends in</span>
+        <span className="hero-meta-value">{clock}</span>
+      </span>
+      <button
+        type="button"
+        className={`hero-post-tile-stop ${confirmStop ? 'confirm' : ''}`}
+        onClick={onStop}
+        title={confirmStop ? 'Click again to fade out the post-service music' : 'Stop post-service (fades out)'}
+        aria-label="Stop post-service"
+      >{confirmStop ? 'Stop?' : <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden><rect x="1.5" y="1.5" width="9" height="9" rx="1.5" fill="currentColor" /></svg>}</button>
     </div>
   );
 }
