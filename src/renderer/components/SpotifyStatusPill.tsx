@@ -81,15 +81,13 @@ export function SpotifyStatusPill() {
           });
           return;
         }
-        if (isMac && app?.ok && appMisses >= 2) {
-          const others = health?.accountComputers?.length ? ` Computers on the account right now: ${health.accountComputers.join(', ')}.` : '';
-          setLight({ state: 'err', detail: `The Spotify app on this Mac isn’t on ${account.displayName ?? 'Runway’s'} account.${others}` });
-          setSpotifyAlert({
-            kind: 'app-account',
-            text: `The Spotify app on this Mac looks logged out, or signed in to a different account than ${account.displayName ?? 'Runway’s'}. Songs won’t play until it’s logged in. Open Spotify and log in.${others}`,
-          });
-          return;
-        }
+        // This Mac missing from Spotify's device list is NOT treated as an
+        // error: Spotify drops an idle-but-signed-in desktop app from that
+        // list, so it raised false "logged out" alarms. The playback
+        // watchdog catches a truly logged-out app (song doesn't move).
+        const notListed = isMac && app?.ok && appMisses >= 2
+          ? ' (This Mac isn’t in Spotify’s device list right now, which is normal while the app is idle. Runway will warn if a song doesn’t actually play.)'
+          : '';
         appClosedMisses = isMac && !app?.ok ? appClosedMisses + 1 : 0;
         if (isMac && !app?.ok && appClosedMisses < 2) return; // one missed answer: check again next time
         if (isMac && !app?.ok) {
@@ -99,7 +97,7 @@ export function SpotifyStatusPill() {
             : null);
           return;
         }
-        setLight({ state: 'on', detail: isMac ? `Signed in${who}. Spotify app is open.` : `Signed in${who}.` });
+        setLight({ state: 'on', detail: isMac ? `Signed in${who}. Spotify app is open.${notListed}` : `Signed in${who}.` });
         setSpotifyAlert(null);
       } catch {
         if (alive) setLight({ state: 'err', detail: 'Couldn’t reach Spotify.' });

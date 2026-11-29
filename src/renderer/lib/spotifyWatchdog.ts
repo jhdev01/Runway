@@ -5,7 +5,6 @@
  * this reads Spotify's state every 1.5 s and raises an alert when:
  *   - Spotify says it's playing but the position hasn't moved for 4 s,
  *   - Spotify stops answering for 4 s,
- *   - at the start of a run, the Spotify app here isn't on the account.
  * Read-only: it never plays, pauses, seeks or changes the volume, so it
  * can't affect timing.
  */
@@ -47,11 +46,10 @@ export function startSpotifyWatchdog(): () => void {
           if (h.account === 'expired') {
             setSpotifyAlert({ kind: 'signed-out', text: 'Spotify signed Runway out. Songs may still start, but sign in again in Settings › Spotify.', action: 'settings' }, 'playback');
           } else if (h.appOnAccount === false) {
-            console.warn('[spotify] run started but this Mac’s Spotify app is not on the account', { computers: h.accountComputers });
-            setSpotifyAlert({
-              kind: 'app-account',
-              text: 'Spotify is starting a song, but the Spotify app on this Mac looks logged out (or on a different account). Open Spotify and log in, or the music won’t play.',
-            }, 'playback');
+            // Log only: Spotify's device list often leaves out an idle app
+            // that is signed in, so this alone isn't proof. The stall check
+            // below warns if the song really doesn't play.
+            console.warn('[spotify] run started; this Mac’s Spotify app is not in the account’s device list', { computers: h.accountComputers });
           }
         }).catch(() => { /* offline: the stall check below still runs */ });
       }
