@@ -10,6 +10,7 @@ import type { KeyName, ServiceInstance, WeeklyPatternEntry } from '@shared/types
 import { resolveServiceFirstSongKey, resolveServiceLastSongTrackId, effectiveDuration } from '@shared/types';
 import { keyColor, displayKey } from '@shared/music';
 import { InfoTip } from '../components/InfoTip';
+import { Toggle } from '../components/Toggle';
 
 export function ScheduleView() {
   const services = useAppStore(s => s.config.services);
@@ -29,7 +30,6 @@ export function ScheduleView() {
   // List (cards, for editing) or Day (timeline). Remembered.
   const scheduleMode = useAppStore(s => s.config.ui?.scheduleView ?? 'list');
   const setScheduleMode = (m: 'list' | 'day') => updateConfig({ ui: { ...useAppStore.getState().config.ui, scheduleView: m } });
-  const [activeDayOfWeek, setActiveDayOfWeek] = useState(0);
   const [generateMsg, setGenerateMsg] = useState<string | null>(null);
   const [confirmClearAll, setConfirmClearAll] = useState(false);
   const [ppPatternModalId, setPpPatternModalId] = useState<string | null>(null);
@@ -94,19 +94,15 @@ export function ScheduleView() {
 
   const editingService = services.find(s => s.id === keyEditingServiceId);
 
-  // Sort pattern rows chronologically — the operator scans by clock-time
-  // order, not pattern-entry creation order. Pure UI sort; saved order
-  // in config is preserved.
-  const dayPattern = weeklyPattern
-    .filter(p => p.dayOfWeek === activeDayOfWeek)
-    .slice()
-    .sort((a, b) => a.startTime.localeCompare(b.startTime));
-
-  const onAddPatternRow = () => {
+  const onAddPatternRow = (dayOfWeek: number) => {
+    // 9:00 AM, or the next free hour if that day already has one then.
+    const taken = new Set(weeklyPattern.filter(p => p.dayOfWeek === dayOfWeek).map(p => p.startTime));
+    let hour = 9;
+    while (hour < 23 && taken.has(`${String(hour).padStart(2, '0')}:00`)) hour++;
     const newRow: WeeklyPatternEntry = {
       id: generateId(),
-      dayOfWeek: activeDayOfWeek,
-      startTime: '09:00',
+      dayOfWeek,
+      startTime: `${String(hour).padStart(2, '0')}:00`,
       preServicePlaylistId: playlists.find(p => p.kind === 'pre')?.id,
       postServicePlaylistId: playlists.find(p => p.kind === 'post')?.id,
       enabled: true,
@@ -216,7 +212,7 @@ export function ScheduleView() {
                   every week: change Saturday here and every upcoming Saturday
                   follows. Use Special event for a one-off date.
                   {weeklyPatternMode === 'auto_rotate'
-                    ? ' Recurring: today’s and tomorrow’s services appear on their own.'
+                    ? ' Automatic: the next days’ services appear on their own.'
                     : ' Manual: services appear only when you click a Load button.'}
                 </InfoTip>
               </div>
@@ -225,22 +221,14 @@ export function ScheduleView() {
               {generateMsg && (
                 <span style={{ color: 'var(--text-dim)', fontSize: 13 }}>{generateMsg}</span>
               )}
-              <select
-                value={weeklyPatternMode}
-                onChange={e => updateConfig({ weeklyPatternMode: e.target.value as 'manual' | 'auto_rotate' })}
-                style={{
-                  background: 'var(--bg-elev)',
-                  border: '1px solid var(--border)',
-                  color: 'var(--text)',
-                  borderRadius: 5,
-                  padding: '6px 10px',
-                  fontSize: 13,
-                }}
-                title="How weekly pattern entries become real services"
-              >
-                <option value="auto_rotate">Recurring / Auto</option>
-                <option value="manual">Manual</option>
-              </select>
+              <div className="runway-view-switch" role="group" aria-label="How weekly times become services">
+                <button type="button" className={weeklyPatternMode === 'auto_rotate' ? 'on' : ''}
+                  onClick={() => updateConfig({ weeklyPatternMode: 'auto_rotate' })}
+                  title="Runway adds each week's services on its own">Automatic</button>
+                <button type="button" className={weeklyPatternMode === 'manual' ? 'on' : ''}
+                  onClick={() => updateConfig({ weeklyPatternMode: 'manual' })}
+                  title="Services are only added when you press a Load button">Manual</button>
+              </div>
               {weeklyPatternMode === 'auto_rotate' ? (
                 <button className="btn-secondary" onClick={onGenerateRecurring}>
                   Generate today
@@ -261,217 +249,47 @@ export function ScheduleView() {
             </div>
           </div>
 
-          <div className="pattern-card">
-            <div className="pattern-day-list">
-              {[0, 1, 2, 3, 4, 5, 6].map(d => {
-                const count = weeklyPattern.filter(p => p.dayOfWeek === d).length;
-                return (
-                  <button
-                    key={d}
-                    className={`pattern-day ${activeDayOfWeek === d ? 'active' : ''}`}
-                    onClick={() => setActiveDayOfWeek(d)}
-                  >
-                    <span>{dayName(d)}</span>
-                    <span className="pattern-day-count">{count}</span>
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="pattern-services">
-              {dayPattern.length === 0 ? (
-                <div style={{ color: 'var(--text-faint)', fontSize: 14, padding: '8px 4px' }}>
-                  No services for {dayName(activeDayOfWeek)}.
-                </div>
-              ) : (
-                dayPattern.map(p => {
-                  const defaultLeadMin = Math.round(
-                    (useAppStore.getState().config.defaults.autoStartTargetSec ?? 900) / 60,
-                  );
-                  const leadMin = p.autoStartTargetSec !== undefined
-                    ? Math.round(p.autoStartTargetSec / 60)
-                    : null;
-                  return (
-                    <div
-                      key={p.id}
-                      className={`pattern-service-row ${p.enabled ? '' : 'pattern-service-disabled'} pattern-service-collapsed`}
-                    >
-                      <label
-                        className="pattern-cell-check"
-                        title={p.enabled ? 'On: adds services automatically' : 'Off: kept, but adds no services'}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={p.enabled}
-                          onChange={e => onUpdatePatternRow(p.id, { enabled: e.target.checked })}
-                          style={{ accentColor: 'var(--accent)' }}
-                        />
-                      </label>
-                      <div className="pattern-cell-time">
-                        <label className="service-when-field service-when-time" title="Service start time">
-                          <span className="service-when-tag">TIME</span>
-                          <input
-                            className="pattern-service-time"
-                            type="time"
-                            value={p.startTime}
-                            onChange={e => onUpdatePatternRow(p.id, { startTime: e.target.value })}
-                          />
-                        </label>
-                      </div>
-                      <input
-                        className="pattern-cell-title pattern-name-input"
-                        type="text"
-                        value={p.name ?? ''}
-                        onChange={e => onUpdatePatternRow(p.id, { name: e.target.value || undefined })}
-                        placeholder="Service name (optional)"
+          <div className="wk-card">
+            {weeklyPattern.length === 0 && (
+              <div className="wk-empty">No weekly times yet. Add the times you meet every week and Runway schedules them for you.</div>
+            )}
+            {[0, 1, 2, 3, 4, 5, 6].map(d => {
+              const rows = weeklyPattern
+                .filter(p => p.dayOfWeek === d)
+                .slice()
+                .sort((x, y) => x.startTime.localeCompare(y.startTime));
+              if (rows.length === 0) return null;
+              return (
+                <div key={d} className="wk-day">
+                  <div className="wk-day-name">
+                    <strong>{dayName(d)}</strong>
+                    <span>{rows.filter(r => r.enabled).length === rows.length
+                      ? `${rows.length} service${rows.length === 1 ? '' : 's'}`
+                      : rows.some(r => r.enabled)
+                        ? `${rows.filter(r => r.enabled).length} of ${rows.length} on`
+                        : 'Off'}</span>
+                  </div>
+                  <div className="wk-rows">
+                    {rows.map(p => (
+                      <WeeklyRow
+                        key={p.id}
+                        row={p}
+                        onUpdate={patch => onUpdatePatternRow(p.id, patch)}
+                        onRemove={() => onRemovePatternRow(p.id)}
+                        onEdit={() => setPatternSettingsId(p.id)}
                       />
-                      <button
-                        className="pattern-cell-gear btn-secondary"
-                        onClick={() => setPatternSettingsId(p.id)}
-                        title="Show playlists, action sequences, lead time, ProPresenter, pad bridge"
-                        aria-label="Open pattern row settings"
-                      >
-                        <span aria-hidden>⚙</span>
-                      </button>
-                      {false && (<>
-                      <select
-                        className="pattern-playlist-select pattern-cell-pre"
-                        value={p.preServicePlaylistId || ''}
-                        onChange={e => onUpdatePatternRow(p.id, { preServicePlaylistId: e.target.value || undefined })}
-                      >
-                        <option value="">— no pre-service playlist —</option>
-                        {playlists.filter(pl => pl.kind === 'pre').map(pl => (
-                          <option key={pl.id} value={pl.id}>Pre · {pl.name}</option>
-                        ))}
-                      </select>
-                      <select
-                        className="pattern-playlist-select pattern-cell-post"
-                        value={p.postServicePlaylistId || ''}
-                        onChange={e => onUpdatePatternRow(p.id, { postServicePlaylistId: e.target.value || undefined })}
-                      >
-                        <option value="">— no post-service playlist —</option>
-                        {playlists.filter(pl => pl.kind === 'post').map(pl => (
-                          <option key={pl.id} value={pl.id}>Post · {pl.name}</option>
-                        ))}
-                      </select>
-                      {(() => {
-                        // Inline action-sequence picker for the pattern row.
-                        // Tri-state value: undefined = inherit, '' = no actions,
-                        // any id = override. Mirrors the per-service picker so
-                        // services materialized from this pattern carry the
-                        // same override (see generateServicesFromPattern).
-                        const INHERIT_PAT = '__inherit__';
-                        const NONE_PAT = '__none__';
-                        const renderPatternAction = (kind: 'pre' | 'post') => {
-                          const playlistId = kind === 'pre' ? p.preServicePlaylistId : p.postServicePlaylistId;
-                          const inheritedFrom = playlistId
-                            ? playlists.find(pl => pl.id === playlistId)
-                            : undefined;
-                          const inheritedSeqId = inheritedFrom?.actionSequenceId;
-                          const inheritedSeqName = inheritedSeqId
-                            ? actionSequences.find(s => s.id === inheritedSeqId)?.name
-                            : undefined;
-                          const stored = kind === 'pre'
-                            ? p.preActionSequenceIdOverride
-                            : p.postActionSequenceIdOverride;
-                          const currentValue = stored === undefined ? INHERIT_PAT : stored === '' ? NONE_PAT : stored;
-                          const onPick = (raw: string) => {
-                            const next = raw === INHERIT_PAT ? undefined : raw === NONE_PAT ? '' : raw;
-                            if (kind === 'pre') onUpdatePatternRow(p.id, { preActionSequenceIdOverride: next });
-                            else onUpdatePatternRow(p.id, { postActionSequenceIdOverride: next });
-                          };
-                          return (
-                            <select
-                              key={kind}
-                              className={`pattern-playlist-select pattern-cell-${kind}-action`}
-                              value={currentValue}
-                              onChange={e => onPick(e.target.value)}
-                              title={`${kind === 'pre' ? 'Pre' : 'Post'}-service action sequence for services created from this row.`}
-                              disabled={!playlistId && !inheritedSeqId}
-                            >
-                              <option value={INHERIT_PAT}>
-                                Inherit{inheritedSeqName ? ` (${inheritedSeqName})` : ''}
-                              </option>
-                              <option value={NONE_PAT}>— No actions —</option>
-                              {actionSequences.length > 0 && (
-                                <optgroup label="Override with">
-                                  {actionSequences.map(s => (
-                                    <option key={s.id} value={s.id}>{s.name}</option>
-                                  ))}
-                                </optgroup>
-                              )}
-                            </select>
-                          );
-                        };
-                        return <>{renderPatternAction('pre')}{renderPatternAction('post')}</>;
-                      })()}
-                      <div
-                        className="pattern-cell-lead"
-                        title={`Pre-service music starts this many minutes before service start. Leave blank to use the default (${defaultLeadMin} min).`}
-                      >
-                        <input
-                          type="number"
-                          min={0}
-                          max={240}
-                          step={1}
-                          value={leadMin ?? ''}
-                          placeholder={String(defaultLeadMin)}
-                          onChange={e => {
-                            const v = e.target.value;
-                            if (v === '') {
-                              onUpdatePatternRow(p.id, { autoStartTargetSec: undefined });
-                            } else {
-                              const mins = Math.max(0, Math.min(240, +v || 0));
-                              onUpdatePatternRow(p.id, { autoStartTargetSec: mins * 60 });
-                            }
-                          }}
-                          style={{
-                            width: 52,
-                            background: 'var(--bg-elev)',
-                            border: '1px solid var(--border)',
-                            borderRadius: 4,
-                            color: 'var(--text)',
-                            padding: '3px 6px',
-                            fontSize: 13,
-                            fontFamily: 'inherit',
-                          }}
-                        />
-                        <span>Min before</span>
-                      </div>
-                      <div className="pattern-cell-pp">
-                        <button
-                          className={`pattern-pp-btn ${p.proPresenterOverride ? 'active' : ''}`}
-                          onClick={() => setPpPatternModalId(p.id)}
-                          title={p.proPresenterOverride
-                            ? 'This row has its own ProPresenter setup'
-                            : 'ProPresenter setup for services from this row'}
-                        >
-                          ProPresenter setup{p.proPresenterOverride ? ' ●' : ''}
-                        </button>
-                        <label
-                          className="pattern-pad-toggle"
-                          title="Off: music fades out at service start, no pad."
-                        >
-                          <input
-                            type="checkbox"
-                            checked={!p.disablePadBridge}
-                            onChange={e => onUpdatePatternRow(p.id, { disablePadBridge: !e.target.checked || undefined })}
-                            style={{ accentColor: 'var(--accent)' }}
-                          />
-                          <span>Pad bridge</span>
-                        </label>
-                      </div>
-                      </>)}
-                      <button
-                        className="pattern-service-remove"
-                        onClick={() => onRemovePatternRow(p.id)}
-                        aria-label="Remove pattern row"
-                      ><span aria-hidden style={{ fontSize: 28, lineHeight: 1 }}>×</span></button>
-                    </div>
-                  );
-                })
-              )}
-              <button className="pattern-add-service" onClick={onAddPatternRow}>+ Add a {dayName(activeDayOfWeek)} service</button>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+            <div className="wk-add">
+              <span>Add a weekly time</span>
+              {[0, 1, 2, 3, 4, 5, 6].map(d => (
+                <button key={d} type="button" className="wk-add-day" onClick={() => onAddPatternRow(d)} title={`Add a service every ${dayName(d)}`}>
+                  + {dayName(d).slice(0, 3)}
+                </button>
+              ))}
             </div>
           </div>
         </section>
@@ -1438,6 +1256,92 @@ function DuplicateServiceDialog({ service, allServices, onClose, onConfirm }: {
           <button type="button" className="btn-primary" disabled={!!clash || past} onClick={() => onConfirm(date, time)}>Duplicate</button>
         </div>
       </div>
+    </div>
+  );
+}
+
+/**
+ * One weekly service time in "Every week": time and name edit in place,
+ * the playlists show on the row, the switch turns it on or off.
+ */
+function WeeklyRow({ row, onUpdate, onRemove, onEdit }: {
+  row: WeeklyPatternEntry;
+  onUpdate: (patch: Partial<WeeklyPatternEntry>) => void;
+  onRemove: () => void;
+  onEdit: () => void;
+}) {
+  const playlists = useAppStore(s => s.config.playlists);
+  const defaultLeadSec = useAppStore(s => s.config.defaults.autoStartTargetSec ?? 900);
+  const [editingTime, setEditingTime] = useState(false);
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  const pre = row.spotifyPlaylistId
+    ? `${row.spotifyPlaylistName ?? 'Spotify playlist'} · Spotify`
+    : playlists.find(pl => pl.id === row.preServicePlaylistId)?.name;
+  const post = row.postServicePlaylistId?.startsWith('spotify:')
+    ? `${useAppStore.getState().config.spotify?.playlistCache?.[row.postServicePlaylistId.slice(8)]?.name ?? 'Spotify playlist'} · Spotify`
+    : playlists.find(pl => pl.id === row.postServicePlaylistId)?.name;
+  const leadMin = Math.round((row.autoStartTargetSec ?? defaultLeadSec) / 60);
+  return (
+    <div className={`wk-row ${row.enabled ? '' : 'off'}`}>
+      {editingTime ? (
+        <input
+          className="wk-time-input"
+          type="time"
+          autoFocus
+          defaultValue={row.startTime}
+          aria-label="Service start time"
+          onKeyDown={e => {
+            if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+            if (e.key === 'Escape') { (e.target as HTMLInputElement).value = row.startTime; setEditingTime(false); }
+          }}
+          onBlur={e => {
+            const v = e.target.value;
+            if (v && v !== row.startTime) onUpdate({ startTime: v });
+            setEditingTime(false);
+          }}
+        />
+      ) : (
+        <button type="button" className="wk-time" onClick={() => setEditingTime(true)} title="Click to change the start time">
+          {formatTime12h(parseTime(row.startTime))}
+        </button>
+      )}
+      <input
+        className="wk-name"
+        type="text"
+        value={row.name ?? ''}
+        placeholder="Service name"
+        aria-label="Service name"
+        onChange={e => onUpdate({ name: e.target.value || undefined })}
+      />
+      <button type="button" className="wk-music" onClick={onEdit} title="Change playlists, actions, music length, ProPresenter and pad bridge">
+        <span className="wk-music-line">
+          <span className="lbl">Before</span>
+          <strong className={pre ? '' : 'none'}>{pre ?? 'No playlist'}</strong>
+          {pre && <span className="wk-chip">{leadMin} min</span>}
+        </span>
+        <span className="wk-music-line">
+          <span className="lbl">After</span>
+          <strong className={post ? '' : 'none'}>{post ?? 'None'}</strong>
+        </span>
+      </button>
+      <span className="wk-state">{row.enabled ? '' : 'Off'}</span>
+      <Toggle
+        checked={row.enabled}
+        onChange={v => onUpdate({ enabled: v })}
+        ariaLabel={`${row.name || 'Service'} every week`}
+        title={row.enabled ? 'On: scheduled every week. Switch off to pause it.' : 'Off: kept here, but not scheduled'}
+      />
+      <button type="button" className="btn-secondary wk-edit" onClick={onEdit}>Edit</button>
+      <button
+        type="button"
+        className={`svc-a-x ${confirmRemove ? 'confirm' : ''}`}
+        onClick={() => {
+          if (!confirmRemove) { setConfirmRemove(true); window.setTimeout(() => setConfirmRemove(false), 3000); return; }
+          onRemove();
+        }}
+        title="Remove this weekly time and its upcoming services"
+        aria-label="Remove weekly time"
+      >{confirmRemove ? 'Remove?' : '×'}</button>
     </div>
   );
 }
