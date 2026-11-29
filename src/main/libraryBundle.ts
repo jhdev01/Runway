@@ -130,12 +130,9 @@ export async function exportLibraryBundle(
     }
   }
 
-  // Action sequences the playlists use (Runway and Spotify playlists), so
-  // an imported playlist keeps its actions.
-  const usedSeq = new Set<string>();
-  for (const p of cfg.playlists ?? []) if (p.actionSequenceId) usedSeq.add(p.actionSequenceId);
-  for (const ps of Object.values(sp.playlistSettings ?? {})) if (ps?.actionSequenceId) usedSeq.add(ps.actionSequenceId);
-  const actionSequences = (cfg.actionSequences ?? []).filter(a => usedSeq.has(a.id));
+  // Every action sequence travels, so an imported playlist keeps its
+  // actions and the rest are there to pick on the other computer.
+  const actionSequences = cfg.actionSequences ?? [];
 
   const manifest: LibraryBundleManifest = {
     format: FORMAT,
@@ -344,19 +341,28 @@ export async function applyBundle(
     }
   }
 
-  // ---- Action sequences the imported playlists use. Only ones this
-  // computer doesn't have yet are added; an existing sequence is never
-  // changed. Added after the playlists below, once ids are known.
+  // ---- Action sequences. One this computer doesn't have is added. One it
+  // already has (same id, or same name) is left as it is, except in Replace
+  // where the imported version wins. Applied after the playlists below,
+  // once song and playlist ids are known; here we only work out which
+  // local sequence each imported one corresponds to.
   const actionSequences = [...(cfg.actionSequences ?? [])];
   const incomingSeqs = (m.actionSequences ?? []).filter(a => a && typeof a.id === 'string' && Array.isArray(a.actions));
-  const sequenceIds = new Set([...actionSequences.map(s => s.id), ...incomingSeqs.map(s => s.id)]);
+  const sameName = (a: string | undefined, b: string | undefined) => (a ?? '').trim().toLowerCase() === (b ?? '').trim().toLowerCase();
+  const matchSeq = (inc: ActionSequence) =>
+    actionSequences.find(a => a.id === inc.id) ?? actionSequences.find(a => sameName(a.name, inc.name));
+  const seqIdMap = new Map<string, string>();   // imported id → the id used here
+  for (const inc of incomingSeqs) seqIdMap.set(inc.id, matchSeq(inc)?.id ?? inc.id);
+  const localSeqIds = new Set(actionSequences.map(a => a.id));
   const plIdMap = new Map<string, string>();
 
   // ---- Playlists.
   const playlists = [...(cfg.playlists ?? [])];
   const nowIso = new Date().toISOString();
   const remapIds = (ids: string[]) => ids.map(id => idMap.get(id)).filter((x): x is string => !!x);
-  const cleanSeq = (id?: string) => (id && sequenceIds.has(id) ? id : undefined);
+  // A playlist's actions: the matching local sequence, or the imported one
+  // about to be added; dropped only when the export didn't include it.
+  const cleanSeq = (id?: string) => (!id ? undefined : seqIdMap.get(id) ?? (localSeqIds.has(id) ? id : undefined));
 
   for (const inc of m.playlists) {
     const incomingIds = remapIds(inc.trackIds);
@@ -424,11 +430,9 @@ export async function applyBundle(
     }
   }
 
-  // ---- Action sequences: add the ones this computer doesn't have, with
-  // their song and playlist references pointed at the local records.
-  const haveSeq = new Set(actionSequences.map(a => a.id));
+  // ---- Action sequences: bring them in, with their song and playlist
+  // references pointed at the local records.
   for (const inc of incomingSeqs) {
-    if (haveSeq.has(inc.id)) continue;
     const actions = inc.actions.map(a => {
       const p = a.payload as { type?: string; trackId?: string; playlistId?: string };
       if (p?.type === 'music_action' && p.trackId && idMap.has(p.trackId)) {
@@ -439,9 +443,18 @@ export async function applyBundle(
       }
       return a;
     }) as ActionSequence['actions'];
-    actionSequences.push({ ...inc, actions });
-    haveSeq.add(inc.id);
-    report.actionSequencesAdded = (report.actionSequencesAdded ?? 0) + 1;
+    const localId = seqIdMap.get(inc.id) ?? inc.id;
+    const idx = actionSequences.findIndex(a => a.id === localId);
+    if (idx === -1) {
+      actionSequences.push({ ...inc, id: localId, actions });
+      report.actionSequencesAdded = (report.actionSequencesAdded ?? 0) + 1;
+    } else if (mode === 'replace') {
+      const next = { ...inc, id: localId, actions, createdAt: actionSequences[idx].createdAt };
+      if (JSON.stringify({ ...next, updatedAt: '' }) !== JSON.stringify({ ...actionSequences[idx], updatedAt: '' })) {
+        actionSequences[idx] = next;
+        report.actionSequencesReplaced = (report.actionSequencesReplaced ?? 0) + 1;
+      }
+    }
   }
 
   // ---- Spotify: imported playlists, their settings, each song's key /
@@ -460,7 +473,7 @@ export async function applyBundle(
     for (const [id, ps] of Object.entries(inc.playlistSettings ?? {})) {
       if (!ps) continue;
       if (playlistSettings[id] && mode !== 'replace') continue;
-      playlistSettings[id] = { ...ps, actionSequenceId: ps.actionSequenceId && haveSeq.has(ps.actionSequenceId) ? ps.actionSequenceId : undefined };
+      playlistSettings[id] = { ...ps, actionSequenceId: cleanSeq(ps.actionSequenceId) };
     }
     // Song edits: a song with nothing set here takes the imported values.
     // A song edited on both computers keeps this computer's values and

@@ -2818,6 +2818,7 @@ function BackupSection() {
       if (r.spotifySongsUpdated) bits.push(`keys and trims for ${r.spotifySongsUpdated} Spotify song${r.spotifySongsUpdated === 1 ? '' : 's'}`);
       if (r.waveformsAdded) bits.push(`${r.waveformsAdded} Spotify waveform${r.waveformsAdded === 1 ? '' : 's'}`);
       if (r.actionSequencesAdded) bits.push(`${r.actionSequencesAdded} action sequence${r.actionSequencesAdded === 1 ? '' : 's'}`);
+      if (r.actionSequencesReplaced) bits.push(`updated ${r.actionSequencesReplaced} action sequence${r.actionSequencesReplaced === 1 ? '' : 's'}`);
       const summary = `Imported: ${bits.join(', ') || 'nothing changed'}.`;
       if (res.relink && hasMissing(res.relink)) {
         setStatus({ kind: 'err', msg: `${summary} Some audio is still missing.` });
@@ -2869,7 +2870,7 @@ function BackupSection() {
         </div>
         <div className="settings-field-label" style={{ marginTop: 18 }}>
           Playlists + audio
-          <InfoTip>Export every playlist with its song and pad files into one folder. It also carries each song’s key, trims, fades and 0:00, the action sequences the playlists use, your Spotify playlists with their song settings and artwork, and captured Spotify waveforms. Copy that folder to another computer (USB drive, AirDrop, shared drive) and import it there. On import you choose to add, merge or replace playlists. Keys and trims already set on that computer are kept unless you choose Replace.</InfoTip>
+          <InfoTip>Export every playlist with its song and pad files into one folder. It also carries each song’s key, trims, fades and 0:00, your action sequences, your Spotify playlists with their song settings and artwork, and captured Spotify waveforms. Copy that folder to another computer (USB drive, AirDrop, shared drive) and import it there. On import you choose to add, merge or replace playlists. Keys, trims and action sequences already on that computer are kept unless you choose Replace.</InfoTip>
         </div>
         <div style={{ display: 'flex', gap: 10, marginTop: 10, alignItems: 'center', flexWrap: 'wrap' }}>
           <button className="btn-secondary" onClick={onExportLibrary} disabled={busy !== null}>

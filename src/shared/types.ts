@@ -1080,7 +1080,7 @@ export interface LibraryBundleManifest {
   tracks: Track[];
   pads: PadFile[];
   // Added later; older exports don't have them and older Runways ignore them.
-  // Action sequences the playlists use, so playlists keep their actions.
+  // Every action sequence, so playlists keep their actions.
   actionSequences?: ActionSequence[];
   spotify?: LibraryBundleSpotify;
 }
@@ -1114,6 +1114,7 @@ export interface LibraryImportReport {
   spotifySongsUpdated?: number;   // Spotify songs that gained a key / trims / 0:00
   waveformsAdded?: number;
   actionSequencesAdded?: number;
+  actionSequencesReplaced?: number;
 }
 
 // IPC channel names — keeping a const enum for typo safety
