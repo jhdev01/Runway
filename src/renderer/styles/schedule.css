@@ -1134,3 +1134,42 @@ input.svc-a-name:focus { outline: none; border-color: var(--accent); color: var(
 }
 .dup-modal .dup-quick[role="group"] { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
 .dup-modal .dup-quick[role="group"] .library-chip { min-width: 0; padding: 8px 0; }
+
+/* ═════ Day view: anchored on the service start time ═════ */
+.service-card-settings-only { display: contents; }
+.sched-day-body.no-detail { grid-template-columns: minmax(0, 1fr); }
+.sched-block-group { left: 96px; right: 18px; border-radius: 12px; overflow: hidden; font-family: var(--font-ui); }
+.sched-block-group.on { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sched-block.music {
+  flex-direction: row; align-items: center; gap: 10px; padding: 0 14px;
+  background: rgba(0, 122, 209, 0.16); border-left: 4px solid var(--accent);
+  flex: none;
+}
+.sched-block-mtime { font-family: var(--font-display); font-weight: 800; font-size: 14px; color: #8cc6ff !important; white-space: nowrap; }
+.sched-block-mtext { font-size: 13px !important; color: #b9d9f5 !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.sched-block-mlen { margin-left: auto; font-size: 12px !important; color: #7fb4e0 !important; white-space: nowrap; }
+.sched-block.service {
+  background: #1d2129; border-left: 4px solid #eef2f7; border-top: 2px solid #eef2f7;
+  padding: 10px 14px; gap: 4px; flex: none;
+}
+.sched-block-start { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.sched-block-time {
+  font-family: var(--font-display); font-weight: 800; font-size: 26px !important; letter-spacing: -0.02em; line-height: 1.05;
+  color: #ffffff !important; white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+.sched-block-name { font-size: 16px !important; font-weight: 600; color: var(--text) !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.sched-block-start .svc-a-pill, .sched-block-start .svc-a-origin, .sched-block-start .sched-day-key { flex: none; margin: 0; }
+.sched-block-sub { font-size: 13px !important; color: #aab2bd !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sched-block-sub:empty { display: none; }
+.sched-block-sub.faint { color: var(--text-faint) !important; white-space: normal; }
+/* Weekly time that isn't a service yet */
+.sched-block-group.ghost { position: absolute; display: flex; flex-direction: column; border: 1px dashed #303641; cursor: default; }
+.sched-block-group.ghost .sched-block.music { background: rgba(0, 122, 209, 0.07); border-left-color: rgba(0, 122, 209, 0.45); }
+.sched-block-group.ghost .sched-block.service { background: transparent; border-left-color: #5b6470; border-top: 1px dashed #5b6470; }
+.sched-block-group.ghost .sched-block-time { color: #c9d0d9 !important; }
+.sched-block-group.ghost .sched-block-name { color: #c9d0d9 !important; }
+/* Selected service panel */
+.sched-day-detail-time { font-family: var(--font-display); font-weight: 800; font-size: 38px; letter-spacing: -0.02em; line-height: 1; margin-top: 2px; }
+.sched-day-detail-title { display: flex; align-items: center; gap: 10px; font-size: 17px; margin-bottom: 4px; }
+.sched-day-detail-row strong em { font-style: normal; font-weight: 400; color: var(--text-dim); margin-left: 6px; }
+.sched-day-detail-row { align-items: center; }

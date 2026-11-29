@@ -28,7 +28,7 @@ export function ScheduleView() {
 
   const [keyEditingServiceId, setKeyEditingServiceId] = useState<string | null>(null);
   // List (cards, for editing) or Day (timeline). Remembered.
-  const scheduleMode = useAppStore(s => s.config.ui?.scheduleView ?? 'list');
+  const scheduleMode = useAppStore(s => s.config.ui?.scheduleView ?? 'day');
   const setScheduleMode = (m: 'list' | 'day') => updateConfig({ ui: { ...useAppStore.getState().config.ui, scheduleView: m } });
   const [generateMsg, setGenerateMsg] = useState<string | null>(null);
   const [confirmClearAll, setConfirmClearAll] = useState(false);
@@ -37,6 +37,8 @@ export function ScheduleView() {
   // service card's gear UX). One row's modal open at a time; closing
   // returns to null.
   const [patternSettingsId, setPatternSettingsId] = useState<string | null>(null);
+  // Day view: the service whose settings pop-up is open.
+  const [dayEditId, setDayEditId] = useState<string | null>(null);
   // List view (new look): one day at a time, picked from the week strip.
   const [pickedDate, setPickedDate] = useState<string | null>(null);
 
@@ -327,7 +329,7 @@ export function ScheduleView() {
                 </button>
               )}
               <div className="runway-view-switch" role="group" aria-label="Schedule view">
-                {(['list', 'day'] as const).map(m => (
+                {(['day', 'list'] as const).map(m => (
                   <button key={m} type="button" className={scheduleMode === m ? 'on' : ''} onClick={() => setScheduleMode(m)}>
                     {m === 'list' ? 'List' : 'Day'}
                   </button>
@@ -338,10 +340,24 @@ export function ScheduleView() {
           </div>
 
           {scheduleMode === 'day' ? (
-            <ScheduleDayView onEdit={(id) => {
-              setScheduleMode('list');
-              window.setTimeout(() => document.querySelector(`[data-service-id="${id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 120);
-            }} />
+            <>
+              <ScheduleDayView onEdit={setDayEditId} onEditKey={setKeyEditingServiceId} />
+              {(() => {
+                const svc = dayEditId ? services.find(x => x.id === dayEditId) : undefined;
+                if (!svc) return null;
+                return (
+                  <ServiceCard
+                    key={svc.id}
+                    settingsOnly
+                    onCloseSettings={() => setDayEditId(null)}
+                    service={svc}
+                    onEditKey={() => setKeyEditingServiceId(svc.id)}
+                    onUpdate={patch => upsertService({ ...svc, ...patch })}
+                    onDelete={() => { setDayEditId(null); deleteService(svc.id); }}
+                  />
+                );
+              })()}
+            </>
           ) : (() => {
             const today = todayISO();
             const addDays = (iso: string, n: number) => {
@@ -622,12 +638,15 @@ export function ScheduleView() {
   );
 }
 
-function ServiceCard({ service, onEditKey, onUpdate, onDelete, onDuplicate }: {
+function ServiceCard({ service, onEditKey, onUpdate, onDelete, onDuplicate, settingsOnly, onCloseSettings }: {
   service: ServiceInstance;
   onEditKey: () => void;
   onUpdate: (patch: Partial<ServiceInstance>) => void;
   onDelete: () => void;
   onDuplicate?: (date: string, startTime: string) => void;
+  /** Day view: show only this service's settings pop-up, already open. */
+  settingsOnly?: boolean;
+  onCloseSettings?: () => void;
 }) {
   const [dupOpen, setDupOpen] = useState(false);
   const weeklyPattern = useAppStore(s => s.config.weeklyPattern);
@@ -697,14 +716,15 @@ function ServiceCard({ service, onEditKey, onUpdate, onDelete, onDuplicate }: {
   // (time, key) by default. The weekly pattern row is the source of
   // truth for the rest; the gear lets you override per-occurrence when
   // needed.
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsOpen, setSettingsOpenRaw] = useState(!!settingsOnly);
+  const setSettingsOpen = (open: boolean) => { setSettingsOpenRaw(open); if (!open) onCloseSettings?.(); };
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [editingTime, setEditingTime] = useState(false);
   const keyMode = useAppStore(s => s.config.defaults.keyDisplayMode ?? 'sharp');
 
   return (
-    <div className={`service-card ${isLive ? 'live' : ''} ${settingsOpen ? 'settings-open' : ''}`}>
-      {(() => {
+    <div className={settingsOnly ? 'service-card-settings-only' : `service-card ${isLive ? 'live' : ''} ${settingsOpen ? 'settings-open' : ''}`}>
+      {!settingsOnly && (() => {
         const cfgAll = useAppStore.getState().config;
         const lead = Math.max(0, service.autoStartTargetSec);
         const fmtMin = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, '0')}`;
