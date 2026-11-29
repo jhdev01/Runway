@@ -1123,3 +1123,14 @@ input.svc-a-name:focus { outline: none; border-color: var(--accent); color: var(
 .wk-day { grid-template-columns: 112px minmax(0, 1fr); }
 .wk-day-name strong { font-size: 15px; letter-spacing: 0; text-transform: none; color: var(--text); }
 .wk-add > span { width: auto; margin-right: 6px; }
+
+/* Duplicate a weekly time */
+.wk-row { grid-template-columns: 124px minmax(100px, 0.8fr) minmax(0, 1.6fr) 26px auto auto auto auto; gap: 0 10px; }
+.dup-label { font-size: 12px; font-weight: 600; color: var(--text-dim); margin-bottom: 8px; }
+.dup-fields.one { display: block; }
+.dup-modal .dup-quick .library-chip { min-width: 52px; text-align: center; }
+@media (max-width: 1100px) {
+  .wk-row { grid-template-columns: 116px minmax(80px, 1fr) minmax(0, 1.2fr) 0 auto auto auto auto; }
+}
+.dup-modal .dup-quick[role="group"] { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+.dup-modal .dup-quick[role="group"] .library-chip { min-width: 0; padding: 8px 0; }

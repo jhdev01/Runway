@@ -137,6 +137,21 @@ export function ScheduleView() {
     window.setTimeout(() => generateServicesFromPattern(days), 0);
   };
 
+  // Copy a weekly time, with everything set on it, to other days (or the
+  // same day at another time).
+  const onDuplicatePatternRow = (row: WeeklyPatternEntry, days: number[], startTime: string) => {
+    const copies: WeeklyPatternEntry[] = days.map(d => ({
+      ...row,
+      id: generateId(),
+      dayOfWeek: d,
+      startTime,
+      name: row.name && d === row.dayOfWeek ? `${row.name} (copy)` : row.name,
+    }));
+    if (copies.length === 0) return;
+    updateConfig({ weeklyPattern: [...weeklyPattern, ...copies] });
+    refillFromPattern();
+  };
+
   const onRemovePatternRow = (id: string) => {
     const row = weeklyPattern.find(p => p.id === id);
     updateConfig({ weeklyPattern: weeklyPattern.filter(p => p.id !== id) });
@@ -277,6 +292,7 @@ export function ScheduleView() {
                         onUpdate={patch => onUpdatePatternRow(p.id, patch)}
                         onRemove={() => onRemovePatternRow(p.id)}
                         onEdit={() => setPatternSettingsId(p.id)}
+                        onDuplicate={(days, time) => onDuplicatePatternRow(p, days, time)}
                       />
                     ))}
                   </div>
@@ -1264,12 +1280,14 @@ function DuplicateServiceDialog({ service, allServices, onClose, onConfirm }: {
  * One weekly service time in "Every week": time and name edit in place,
  * the playlists show on the row, the switch turns it on or off.
  */
-function WeeklyRow({ row, onUpdate, onRemove, onEdit }: {
+function WeeklyRow({ row, onUpdate, onRemove, onEdit, onDuplicate }: {
   row: WeeklyPatternEntry;
   onUpdate: (patch: Partial<WeeklyPatternEntry>) => void;
   onRemove: () => void;
   onEdit: () => void;
+  onDuplicate: (days: number[], startTime: string) => void;
 }) {
+  const [dupOpen, setDupOpen] = useState(false);
   const playlists = useAppStore(s => s.config.playlists);
   const defaultLeadSec = useAppStore(s => s.config.defaults.autoStartTargetSec ?? 900);
   const [editingTime, setEditingTime] = useState(false);
@@ -1332,6 +1350,8 @@ function WeeklyRow({ row, onUpdate, onRemove, onEdit }: {
         title={row.enabled ? 'On: scheduled every week. Switch off to pause it.' : 'Off: kept here, but not scheduled'}
       />
       <button type="button" className="btn-secondary wk-edit" onClick={onEdit}>Edit</button>
+      <button type="button" className="btn-secondary wk-edit" onClick={() => setDupOpen(true)}
+        title="Copy this weekly time, with its playlists, actions and settings, to another day or time">Duplicate</button>
       <button
         type="button"
         className={`svc-a-x ${confirmRemove ? 'confirm' : ''}`}
@@ -1342,6 +1362,86 @@ function WeeklyRow({ row, onUpdate, onRemove, onEdit }: {
         title="Remove this weekly time and its upcoming services"
         aria-label="Remove weekly time"
       >{confirmRemove ? 'Remove?' : '×'}</button>
+      {dupOpen && (
+        <DuplicateWeeklyDialog
+          row={row}
+          onClose={() => setDupOpen(false)}
+          onConfirm={(days, time) => { onDuplicate(days, time); setDupOpen(false); }}
+        />
+      )}
+    </div>
+  );
+}
+
+/** "Duplicate" on a weekly time: pick the day(s) and start time for the copy. */
+function DuplicateWeeklyDialog({ row, onClose, onConfirm }: {
+  row: WeeklyPatternEntry;
+  onClose: () => void;
+  onConfirm: (days: number[], startTime: string) => void;
+}) {
+  const allRows = useAppStore(s => s.config.weeklyPattern);
+  const [days, setDays] = useState<number[]>([]);
+  const [time, setTime] = useState(row.startTime);
+  const taken = (d: number, t: string) => allRows.some(r => r.dayOfWeek === d && r.startTime === t);
+  const clashes = days.filter(d => taken(d, time));
+  const toggleDay = (d: number) => {
+    if (days.includes(d)) { setDays(days.filter(x => x !== d)); return; }
+    setDays([...days, d].sort((x, y) => x - y));
+    // Same day as the original at the same time: move to the next free hour.
+    if (d === row.dayOfWeek && time === row.startTime) {
+      const [h, m] = row.startTime.split(':').map(Number);
+      for (let add = 1; add < 24 - h; add++) {
+        const t = `${String(h + add).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+        if (!taken(d, t)) { setTime(t); break; }
+      }
+    }
+  };
+  const list = (ds: number[]) => {
+    const names = ds.map(d => dayName(d));
+    return names.length <= 1 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+  };
+  return (
+    <div className="settings-modal-backdrop" onClick={onClose}>
+      <div className="settings-modal dup-modal" onClick={e => e.stopPropagation()}>
+        <div className="settings-modal-header">
+          <div>
+            <div className="settings-modal-title">Duplicate {row.name || `${dayName(row.dayOfWeek)} ${formatTime12h(parseTime(row.startTime))}`}</div>
+            <div className="settings-modal-sub">Copies the playlists, music length, actions, ProPresenter and pad bridge settings.</div>
+          </div>
+          <button className="settings-modal-close" onClick={onClose} aria-label="Close">×</button>
+        </div>
+        <div className="settings-modal-body dup-body">
+          <div className="dup-fields one">
+            <div className="dup-label">Copy to</div>
+            <div className="dup-quick" role="group" aria-label="Days to copy to">
+              {[0, 1, 2, 3, 4, 5, 6].map(d => (
+                <button key={d} type="button" aria-pressed={days.includes(d)}
+                  className={`library-chip ${days.includes(d) ? 'on' : ''}`} onClick={() => toggleDay(d)}>
+                  {dayName(d).slice(0, 3)}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="dup-fields">
+            <label>
+              <span>Start time</span>
+              <input type="time" value={time} onChange={e => e.target.value && setTime(e.target.value)} />
+            </label>
+          </div>
+          <div className="dup-when">
+            {days.length === 0 ? 'Pick one or more days.' : `Every ${list(days)} at ${formatTime12h(parseTime(time))}`}
+          </div>
+          {clashes.length > 0 && (
+            <div className="dup-warn">{list(clashes)} already {clashes.length === 1 ? 'has' : 'have'} a {formatTime12h(parseTime(time))} service. Change the time or the days.</div>
+          )}
+        </div>
+        <div className="dup-actions">
+          <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
+          <button type="button" className="btn-primary" disabled={days.length === 0 || clashes.length > 0} onClick={() => onConfirm(days, time)}>
+            Duplicate{days.length > 1 ? ` to ${days.length} days` : ''}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
