@@ -20,7 +20,7 @@ import { Tooltip } from '../components/Tooltip';
 import { RehearsePanel } from '../components/RehearsePanel';
 import { Toggle } from '../components/Toggle';
 import { UpNextList, NpWaveform, type UpNextRow } from '../components/UpNextList';
-import { trackEnvelope, spotifyEnvelope } from '../lib/landLearning';
+import { trackEnvelope } from '../lib/landLearning';
 import { ACTION_META, describeAction, resolveActionFireMs } from '../lib/actionMeta';
 import { todayISO, formatTime12h, parseTime, formatDuration } from '../lib/format';
 import { keyColor, displayKey } from '@shared/music';
@@ -456,9 +456,23 @@ export function LiveView() {
       }
       setNpPeaks(out);
     };
-    if (npSpotifyUri) void spotifyEnvelope(npSpotifyUri).then(done).catch(() => undefined);
-    else if (npTrack?.filePath) void trackEnvelope(npTrack.id, npTrack.filePath).then(done).catch(() => undefined);
-    return () => { alive = false; };
+    let poll = 0;
+    if (npSpotifyUri) {
+      // A Spotify song's waveform is drawn as Runway hears it. Until the
+      // whole song has been heard, keep re-reading it so the picture fills
+      // in while the song plays. Display only.
+      const uri = npSpotifyUri;
+      const read = () => {
+        void window.runway.spotify.waveform(uri).then(w => {
+          if (!alive) return;
+          if (w) done(w);
+          if (w && (w.coverage ?? 0) >= 0.98 && poll) { window.clearInterval(poll); poll = 0; }
+        }).catch(() => undefined);
+      };
+      read();
+      poll = window.setInterval(read, 2000);
+    } else if (npTrack?.filePath) void trackEnvelope(npTrack.id, npTrack.filePath).then(done).catch(() => undefined);
+    return () => { alive = false; if (poll) window.clearInterval(poll); };
   }, [npSpotifyUri, npTrack?.id, npTrack?.filePath]);
 
   const [listTick, setListTick] = useState(0);
@@ -1233,6 +1247,29 @@ export function LiveView() {
 
           {activeService && !padAfterStart && (
             <div className="hero-meta">
+              {(() => {
+                // The last song before 0:00, once the runway is armed and its
+                // order is known. Display only.
+                const armedHere = !!currentRunway && !currentRunway.isPostService && currentRunway.serviceId === activeService.id;
+                const last = armedHere ? upNextRows.find(r => r.kind === 'song' && r.lands) : undefined;
+                if (!last || last.kind !== 'song') return null;
+                const when = last.state === 'current' ? 'playing now'
+                  : last.state === 'played' ? 'played'
+                  : `starts ${new Date(last.startMs).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+                return (
+                  <div className={`hero-meta-item hero-last ${last.state === 'current' ? 'now' : ''}`}
+                    title="The last song before the service starts. It ends at 0:00.">
+                    {last.art
+                      ? <img className="hero-last-art" src={last.art} alt="" />
+                      : <span className="hero-last-art none" aria-hidden>♪</span>}
+                    <span className="hero-last-text">
+                      <span className="hero-meta-label">Last song · {when}</span>
+                      <span className="hero-meta-value">{last.title}</span>
+                      {last.artist && <span className="hero-last-artist">{last.artist}</span>}
+                    </span>
+                  </div>
+                );
+              })()}
               <div className="hero-meta-item">
                 <span className="hero-meta-label">Target</span>
                 <span className="hero-meta-value">{formatTime12h(parseTime(activeService.startTime))}</span>
