@@ -1173,12 +1173,17 @@ export function LiveView() {
             />
             </>
           ) : currentRunway?.isPostService && postServiceEndMs > Date.now() ? (
-            <MediumCountdown
-              header="Post-service playing"
-              label="Ends in"
-              targetMs={postServiceEndMs}
-              showMs
-            />
+            <SpotifyStartingGate
+              startAt={currentRunway.spotify?.segments?.[0]?.startAt ?? 0}
+              firstTitle={currentRunway.spotify?.segments?.[0]?.title}
+            >
+              <MediumCountdown
+                header="Post-service playing"
+                label="Ends in"
+                targetMs={postServiceEndMs}
+                showMs
+              />
+            </SpotifyStartingGate>
           ) : activeService ? (
             (() => {
               const post = postPlaylists.find(p => p.id === chosenPostId)
@@ -2322,6 +2327,40 @@ function PadHoldView({ keyLabel, startMs, holdSec, fadeSec, next }: {
         </div>
         {next && <div className="pad-hold-next">Next: {next}</div>}
       </div>
+    </div>
+  );
+}
+
+/**
+ * Spotify takes a few seconds to load the first song. Until it starts,
+ * show that it's on its way instead of a countdown that isn't moving yet.
+ * Display only: the start time itself is set by the controller.
+ */
+function SpotifyStartingGate({ startAt, firstTitle, children }: {
+  startAt: number;
+  firstTitle?: string;
+  children: React.ReactNode;
+}) {
+  const [now, setNow] = useState(() => Date.now());
+  const [beganAt] = useState(() => Date.now());
+  const starting = startAt > now;
+  useEffect(() => {
+    if (!starting) return;
+    const t = window.setInterval(() => setNow(Date.now()), 100);
+    return () => window.clearInterval(t);
+  }, [starting]);
+  if (!starting) return <>{children}</>;
+  const total = Math.max(1, startAt - beganAt);
+  const pct = Math.min(100, Math.max(4, ((now - beganAt) / total) * 100));
+  return (
+    <div className="sp-starting" role="status" aria-live="polite">
+      <div className="sp-starting-head">
+        <span className="sp-starting-spin" aria-hidden />
+        Starting in Spotify
+      </div>
+      <div className="sp-starting-title">{firstTitle ? <>Loading “{firstTitle}”</> : 'Loading the first song'}</div>
+      <div className="sp-starting-bar" aria-hidden><span style={{ width: `${pct}%` }} /></div>
+      <div className="sp-starting-sub">It fades in on its own in a moment. No need to press anything.</div>
     </div>
   );
 }
