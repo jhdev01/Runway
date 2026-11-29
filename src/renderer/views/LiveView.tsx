@@ -1047,7 +1047,7 @@ export function LiveView() {
 
         {/* Hero — amber-tint everything in here while armed-but-waiting. */}
         <section
-          className={`hero ${!padAfterStart && anyMusicPlaying && !!activeService && targetMs > Date.now() ? 'hero-compact' : ''} ${padAfterStart ? 'hero-pad' : ''} ${
+          className={`hero ${!padAfterStart && anyMusicPlaying && !!activeService && targetMs > Date.now() ? 'hero-compact' : ''} ${padAfterStart ? 'hero-pad' : ''} ${!padAfterStart && currentRunway?.isPostService && postServiceEndMs > Date.now() ? 'hero-post' : ''} ${
             activeService
             && currentRunway?.serviceId === activeService.id
             && currentRunway?.phase === 'queued'
@@ -2362,9 +2362,9 @@ function MediumCountdown({ header, label, targetMs, showMs = false }: {
       <div className="medium-countdown-header">
         <span className="medium-countdown-dot" aria-hidden />
         {header}
+        <span className="medium-countdown-label">· {label}</span>
       </div>
       <div className="medium-countdown-row">
-        <span className="medium-countdown-label">{label}</span>
         <span className="medium-countdown-clock">{display}</span>
       </div>
     </div>

@@ -2970,3 +2970,9 @@
 
 /* Top strip pills */
 .service-header-status.scheduled { background: #1c1f25; color: var(--text-dim); }
+
+/* Post-service countdown: compact, clock centred, "Ends in" on the status line. */
+.stage > .hero.hero-post { padding: 20px 24px 22px; }
+.medium-countdown { padding: 0; gap: 10px; }
+.medium-countdown-header .medium-countdown-label { color: var(--text-dim); font-size: 12.5px; letter-spacing: 0.08em; }
+.medium-countdown-row { justify-content: center; }
