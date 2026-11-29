@@ -532,6 +532,8 @@ export function LiveView() {
     const switching = (t: string) => t === 'arm_playlist' || t === 'change_setlist';
     const sortedActs = armedActions.slice().sort((a, b) => a.fireMs - b.fireMs);
     for (const { action, fireMs } of armedActions) {
+      // Post-service handoff: those actions are described by the "then" bar.
+      if (r.isPostService && runwayTruncation && !runwayTruncation.missing && Math.abs(fireMs - runwayTruncation.fireMs) < 5000) continue;
       const meta = ACTION_META[action.payload.type];
       const twin = switching(action.payload.type) && sortedActs.some(o =>
         o.action.id !== action.id && switching(o.action.payload.type) && Math.abs(o.fireMs - fireMs) < 1500);
@@ -1059,12 +1061,14 @@ export function LiveView() {
             scary "not armed" banner with a calm "we've got this — arms
             at HH:MM" status. */}
         {activeService && !isArmed && targetMs > 0 && targetMs > Date.now()
-          && autoArmEnabled && isPostServiceRolling && displayMusicFireMs > Date.now() && (
-          <div className="auto-arm-pending">
-            <span className="auto-arm-pending-dot" aria-hidden />
+          && autoArmEnabled && isPostServiceRolling && displayMusicFireMs > Date.now()
+          // The "then" bar under the runway already says this when an action hands over.
+          && !(runwayTruncation && !runwayTruncation.missing) && (
+          <div className="auto-arm-pending nl">
+            <span className="auto-arm-pending-icon" aria-hidden>↪</span>
             <span className="auto-arm-pending-text">
-              Auto-arm scheduled for <strong>{new Date(displayMusicFireMs).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</strong>
-              {' '}Post-service will fade out and {activeService.name || 'the next service'} will arm.
+              <span><strong>At {new Date(displayMusicFireMs).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</strong> the post-service fades out and <strong>{activeService.name || 'the next service'}</strong>’s music starts</span>
+              <small>Auto-arm · {postServiceArmMs ? 'from your Arm playlist action' : `music for ${activeService.name || 'the next service'} starts then`}</small>
             </span>
           </div>
         )}
@@ -1446,7 +1450,7 @@ export function LiveView() {
                   : 'Runway · empty'}
                 {(currentRunway?.spotify || currentRunway?.spotifyPost) && <> <SpotifyBadge /></>}
               </div>
-              {runwayTruncation && (
+              {runwayTruncation && (runwayTruncation.missing || !isPostServiceRolling) && (
                 <div className={`runway-swap-footer ${runwayTruncation.missing ? 'missing' : ''}`}>
                   <span className="runway-swap-arrow">{runwayTruncation.missing ? '⚠' : '↳'}</span>
                   <span className="runway-swap-label">
@@ -1893,14 +1897,27 @@ export function LiveView() {
         {/* Post-service: what happens next. */}
         {isPostServiceRolling && runwayTruncation && !runwayTruncation.missing && (
           <section className="then-card">
-            <div className="then-card-when">At {new Date(runwayTruncation.fireMs).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</div>
-            <div className="then-card-what">Then <strong>{runwayTruncation.swapToPlaylistName}</strong> takes over</div>
-            <div className="then-card-actions">
-              {armedActions.filter(a => Math.abs(a.fireMs - runwayTruncation.fireMs) < 5000).map(({ action }) => {
-                const meta = ACTION_META[action.payload.type];
-                return <span key={action.id} className="then-chip" style={{ borderColor: meta.color, color: meta.color }}>{meta.icon} {action.label || meta.label}</span>;
-              })}
-            </div>
+            {(() => {
+              const acts = armedActions.filter(a => Math.abs(a.fireMs - runwayTruncation.fireMs) < 5000);
+              const details = acts.map(({ action }) => actionSummary(action)).filter((v, i, a) => a.indexOf(v) === i).join(' · ');
+              const left = Math.max(0, Math.round((runwayTruncation.fireMs - Date.now()) / 1000));
+              return (
+                <>
+                  <div className="then-card-when">At {new Date(runwayTruncation.fireMs).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</div>
+                  <div className="then-card-text">
+                    <div className="then-card-what">Then <strong>{runwayTruncation.swapToPlaylistName}</strong> takes over</div>
+                    {details && <div className="then-card-detail" title={details}>{details}</div>}
+                  </div>
+                  <div className="then-card-actions">
+                    {acts.map(({ action }) => {
+                      const meta = ACTION_META[action.payload.type];
+                      return <span key={action.id} className="then-chip" title={describeAction(action)}>{meta.icon} {action.label || meta.label}</span>;
+                    })}
+                  </div>
+                  <div className="then-card-in">in {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}</div>
+                </>
+              );
+            })()}
           </section>
         )}
 

@@ -934,11 +934,11 @@
 .pp-hook { border-left: 3px solid var(--border); margin-bottom: 0; }
 .pp-hook.tone-music   { border-left-color: #007ad1; }   /* teal */
 .pp-hook.tone-service { border-left-color: #22c55e; }   /* green */
-.pp-hook.tone-post    { border-left-color: hsl(300, 68%, 70%); } /* pink */
+.pp-hook.tone-post    { border-left-color: #4ade80; } /* green, like post-service on Live */
 .pp-hook.tone-disarm  { border-left-color: #ef4444; }   /* red */
 .pp-hook.tone-music   .pp-card-icon { color: #007ad1; }
 .pp-hook.tone-service .pp-card-icon { color: #22c55e; }
-.pp-hook.tone-post    .pp-card-icon { color: hsl(300, 68%, 70%); }
+.pp-hook.tone-post    .pp-card-icon { color: #4ade80; }
 .pp-hook.tone-disarm  .pp-card-icon { color: #ef4444; }
 
 .pp-hook.inactive {
@@ -1075,7 +1075,7 @@
 .pp-explain-dot.music { background: var(--accent); }
 .pp-explain-dot.timer { background: #f59e0b; }
 .pp-explain-dot.service { background: #22c55e; }
-.pp-explain-dot.post { background: hsl(300, 68%, 70%); }
+.pp-explain-dot.post { background: #4ade80; }
 
 /* Slide cues: one row per moment, label on the left, choices on the right */
 .settings-section .pp-hook { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 24px; align-items: start; }
@@ -1120,7 +1120,7 @@
 .pp-cue-icon { width: 30px; height: 30px; border-radius: 9px; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; flex-shrink: 0; background: color-mix(in srgb, currentColor 14%, transparent); }
 .pp-cue.tone-music .pp-cue-icon { color: #3ba0e6; }
 .pp-cue.tone-service .pp-cue-icon { color: #22c55e; }
-.pp-cue.tone-post .pp-cue-icon { color: hsl(300, 68%, 70%); }
+.pp-cue.tone-post .pp-cue-icon { color: #4ade80; }
 .pp-cue.tone-disarm .pp-cue-icon { color: #ef4444; }
 .pp-cue.inactive .pp-cue-icon { color: var(--text-faint); }
 .pp-cue-text { min-width: 0; }
