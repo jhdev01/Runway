@@ -1906,7 +1906,27 @@ export function LiveView() {
                   <div className="then-card-when">At {new Date(runwayTruncation.fireMs).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</div>
                   <div className="then-card-text">
                     <div className="then-card-what">Then <strong>{runwayTruncation.swapToPlaylistName}</strong> takes over</div>
-                    {details && <div className="then-card-detail" title={details}>{details}</div>}
+                    {details && <div className="then-card-detail">{details}</div>}
+                    {acts.length > 0 && (
+                      <div className="then-pop" role="tooltip">
+                        <div className="then-pop-head">What happens at {new Date(runwayTruncation.fireMs).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })}</div>
+                        {acts.map(({ action }) => {
+                          const meta = ACTION_META[action.payload.type];
+                          return (
+                            <div key={action.id} className="then-pop-row">
+                              <span className="then-pop-icon" style={{ color: meta.color, borderColor: meta.color }}>{meta.icon}</span>
+                              <span className="then-pop-text">
+                                <span className="then-pop-what">
+                                  <span className="then-pop-tag" style={{ color: meta.color, background: `color-mix(in srgb, ${meta.color} 15%, transparent)` }}>{meta.label}</span>
+                                  {actionSummary(action)}
+                                </span>
+                                {action.label && <span className="then-pop-name">“{action.label}”</span>}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                   <div className="then-card-actions">
                     {acts.map(({ action }) => {
