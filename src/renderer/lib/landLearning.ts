@@ -13,6 +13,7 @@ import {
 } from '@shared/landLearn';
 import { decodeMono, DECODE_RATE } from './keyAnalysis';
 import { analyzeBeats, type BeatInfo } from '@shared/beats';
+import { analyzeTempoMap, nearestBeat, type TempoMap } from '@shared/tempo';
 
 // ── Envelopes + beats (cached for the session) ───────────────────────
 const envCache = new Map<string, Envelope>();
@@ -40,6 +41,33 @@ export function trackBeats(trackId: string, filePath: string): BeatInfo | null {
 function endBeats(mono: Float32Array, rate: number): BeatInfo | null {
   const from = Math.max(0, mono.length - 90 * rate);
   try { return analyzeBeats(mono.subarray(from), rate, from / rate); } catch { return null; }
+}
+
+/** Mono, ~11 kHz copy of a decoded buffer (plenty for beats and notes). */
+function monoLow(buf: AudioBuffer): { mono: Float32Array; rate: number } {
+  const step = Math.max(1, Math.round(buf.sampleRate / 11025));
+  const rate = buf.sampleRate / step;
+  const n = Math.floor(buf.length / step);
+  const mono = new Float32Array(n);
+  for (let c = 0; c < buf.numberOfChannels; c++) {
+    const d = buf.getChannelData(c);
+    for (let i = 0; i < n; i++) {
+      let s = 0;
+      for (let k = 0; k < step; k++) s += d[i * step + k];
+      mono[i] += s / step / buf.numberOfChannels;
+    }
+  }
+  return { mono, rate };
+}
+
+const tempoCache = new Map<string, TempoMap | null>();
+/** The whole song's tempo map from an already-decoded buffer (cached per `key`). */
+export function bufferTempo(buf: AudioBuffer, key: string): TempoMap | null {
+  if (tempoCache.has(key)) return tempoCache.get(key) ?? null;
+  let m: TempoMap | null = null;
+  try { const { mono, rate } = monoLow(buf); m = analyzeTempoMap(mono, rate, 0); } catch { m = null; }
+  tempoCache.set(key, m);
+  return m;
 }
 
 /** Tempo / beats / end note from an already-decoded buffer (the editor has one). */
@@ -93,7 +121,7 @@ export interface EditSuggestion {
  * Suggestions for the values the operator hasn't set: silence trims for
  * Start / End, and a 0:00. `current` is what's set now (undefined = not set).
  */
-export function suggestEdits(env: Envelope, durationSec: number, current: { startSec?: number; endSec?: number; landSec?: number }): EditSuggestion {
+export function suggestEdits(env: Envelope, durationSec: number, current: { startSec?: number; endSec?: number; landSec?: number }, opts?: { beats?: number[] }): EditSuggestion {
   const out: EditSuggestion = {};
   const sil = suggestSilenceTrim(env);
   if (current.startSec === undefined && sil.startSec !== undefined) out.startSec = Math.round(sil.startSec * 10) / 10;
@@ -103,9 +131,23 @@ export function suggestEdits(env: Envelope, durationSec: number, current: { star
     const t = predictLand(env, end, landParams());
     const start = current.startSec ?? out.startSec ?? 0;
     // Only when it means something: inside the song and not right at its end.
-    if (t !== null && t > start + 5 && t < end - 0.3) out.landSec = t;
+    if (t !== null && t > start + 5 && t < end - 0.3) out.landSec = opts?.beats?.length ? landOnBeat(t, opts.beats, env.beats) : t;
   }
   return out;
+}
+
+/**
+ * Puts a suggested 0:00 on a beat: the beat of the last note that rings out
+ * when that note is near the guess, otherwise the beat nearest the guess.
+ * Only moves it by up to about a beat.
+ */
+export function landOnBeat(t: number, beats: number[], info?: BeatInfo): number {
+  const last = info?.endNote?.sec;
+  const target = last !== undefined && Math.abs(last - t) <= 2 ? last : t;
+  const b = nearestBeat(beats, target);
+  const i = beats.indexOf(b);
+  const period = i > 0 ? b - beats[i - 1] : (beats[i + 1] ?? b + 1) - b;
+  return Math.abs(b - t) <= Math.max(0.4, period * 1.1) ? Math.round(b * 100) / 100 : t;
 }
 
 type Applied = { startSec?: number; endSec?: number; landSec?: number };

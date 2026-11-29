@@ -786,3 +786,6 @@
 .pl-add-icon { width: 16px; height: 16px; color: var(--text-dim); }
 .pl-sidebar-header, .pl-sidebar { background: var(--bg-elev); }
 .pl-item-name { font-size: 15px; font-weight: 600; }
+.sp-row-bpm { width: 74px; text-align: right; font-family: 'IBM Plex Mono', monospace; font-size: 13px; color: #cfd5dd; flex: none; }
+.sp-row-bpm small { font-family: var(--font-ui); font-size: 10.5px; color: var(--text-faint); }
+.sp-row-bpm.none { color: var(--text-faint); }

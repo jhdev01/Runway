@@ -5,6 +5,7 @@ import { keyRelation } from '@shared/keyDetect';
 import { effectiveGuess } from '../lib/keyLearning';
 import { formatDuration } from '../lib/format';
 import { songBounds } from '../lib/spotifyTestRun';
+import { mainBpm } from '@shared/tempo';
 import { KeyPickerModal } from './KeyPickerModal';
 import { saveSpotifyEdit } from '../lib/spotifyEdits';
 import { waveformScanner, useWaveformScan, scanEdgesSec, logSpotifyOperator } from '../lib/spotifyWaveformScan';
@@ -256,6 +257,7 @@ export function SpotifySongList({ tracks }: { tracks: SpotifyPlaylistTrack[] }) 
   // How much of each song has a waveform; refreshed live while anything plays.
   const [cov, setCov] = useState<Record<string, number>>({});
   const [heardKeys, setHeardKeys] = useState<Record<string, SpotifyKeyGuess>>({});
+  const [heardBpm, setHeardBpm] = useState<Record<string, number>>({});
   const uriKey = tracks.map(t => t.uri).join('|');
   useEffect(() => {
     if (!waveformsOn) return;
@@ -264,8 +266,10 @@ export function SpotifySongList({ tracks }: { tracks: SpotifyPlaylistTrack[] }) 
       try {
         const c = await window.runway.spotify.waveformCoverage(tracks.map(t => t.uri), scanEdgesSec());
         const k = await window.runway.spotify.waveformKeys(tracks.map(t => t.uri));
+        const bp = await window.runway.spotify.waveformTempos?.(tracks.map(t => t.uri)).catch(() => ({})) ?? {};
         if (alive) {
           setCov(c);
+          setHeardBpm(bp);
           const eff: Record<string, SpotifyKeyGuess> = {};
           for (const [u, g] of Object.entries(k)) eff[u] = effectiveGuess(g)!;
           setHeardKeys(eff);
@@ -499,6 +503,16 @@ export function SpotifySongList({ tracks }: { tracks: SpotifyPlaylistTrack[] }) 
                   );
                 })()}
                 {edited && <span className="pp-status ok" title="This song has trims, fades or a 0:00 you set">edited</span>}
+                {(() => {
+                  // Tempo: yours (set in the Editor) or what Runway heard.
+                  const mine = e.tempoMap ? mainBpm(e.tempoMap, t.durationMs / 1000) : null;
+                  const v = mine ?? heardBpm[t.uri];
+                  return (
+                    <span className={`sp-row-bpm ${v ? '' : 'none'}`} title={mine ? 'Tempo you set in the Editor' : v ? 'Tempo Runway heard' : 'No tempo yet: play or scan the song, or set it in the Editor'}>
+                      {v ? `${Math.round(v * 10) / 10}` : '—'}<small> BPM</small>
+                    </span>
+                  );
+                })()}
                 <span className="sp-row-time">{formatDuration(b.end - b.start)}</span>
                 <button className="library-action" onClick={() => useAppStore.getState().openSpotifyEditor(t.uri)} title="Open in the Editor: waveform, zoom, trims, fades, 0:00 and key analysis">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="16" height="16">

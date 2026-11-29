@@ -8,6 +8,8 @@ import { KeyTesterPiano } from './KeyTesterPiano';
 import { saveSpotifyEdit } from '../lib/spotifyEdits';
 import { effectiveGuess } from '../lib/keyLearning';
 import { formatDuration } from '../lib/format';
+import { KeyPanelButton, useKeyPanel } from './TempoTools';
+import { keyColor, displayKey } from '@shared/music';
 
 const VIEW_LABEL: Record<string, string> = { library: 'Library', playlists: 'Playlists', live: 'Live', schedule: 'Schedule', actions: 'Actions', settings: 'Settings' };
 
@@ -38,6 +40,8 @@ export function SpotifyEditorPage({ uri, onPick, onExit }: {
     return undefined;
   }, [groups, uri]);
   const edit: SpotifyTrackEdit = edits?.[uri] ?? {};
+  const keyPanel = useKeyPanel(uri, edit.key);
+  const keyModeForFold = useAppStore(s => s.config.defaults.keyDisplayMode ?? 'sharp');
   const onChange = (e: SpotifyTrackEdit) => saveSpotifyEdit(uri, e, track?.title);
 
   // What Runway heard (key analysis panel), refreshed while it plays.
@@ -103,6 +107,12 @@ export function SpotifyEditorPage({ uri, onPick, onExit }: {
               </optgroup>
             ))}
           </select>
+          <KeyPanelButton
+            keyLabel={edit.key ? displayKey(edit.key, keyModeForFold) : null}
+            colors={edit.key ? keyColor(edit.key) : null}
+            open={keyPanel.open}
+            onToggle={() => keyPanel.setOpen(o => !o)}
+          />
           <button
             className={padOpen ? 'btn-primary' : 'btn-secondary'}
             onClick={() => setPadOpen(o => !o)}
@@ -114,7 +124,7 @@ export function SpotifyEditorPage({ uri, onPick, onExit }: {
         </span>
       </div>
 
-      <div className="editor-body">
+      <div className={`editor-body ${keyPanel.open ? '' : 'key-folded'}`}>
         <div className="editor-main">
           <div className="editor-wave-card">
             <SpotifyWaveformView track={track} edit={edit} onChange={onChange} full showNotes />
@@ -123,7 +133,7 @@ export function SpotifyEditorPage({ uri, onPick, onExit }: {
             <SpotifySongFields track={track} edit={edit} onChange={onChange} wide />
           </div>
         </div>
-        <aside className="editor-key-card">
+        {keyPanel.open && <aside className="editor-key-card">
           <KeyAnalysisPanel
             currentKey={edit.key}
             heard={heard ? {
@@ -136,7 +146,7 @@ export function SpotifyEditorPage({ uri, onPick, onExit }: {
               spotifyLookupArtist(track.artist), spotifyLookupTitle(track.title), track.durationMs / 1000,
             )}
           />
-        </aside>
+        </aside>}
       </div>
       {padOpen && <KeyTesterPiano controlSpotify songKey={edit.key} onClose={() => setPadOpen(false)} />}
     </div>

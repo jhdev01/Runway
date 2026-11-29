@@ -8,8 +8,10 @@ import { effectiveGuess } from '../lib/keyLearning';
 import { fadeShape, FADE_STEP_MS } from '../lib/spotifyTestRun';
 import { NoteMapStrip, ZeroCountdown } from './KeyAnalysis';
 import { InfoTip } from './InfoTip';
-import { BeatSummary, EditSuggestions, SuggestionMarkers } from './EditSuggestions';
+import { EditSuggestions, SuggestionMarkers } from './EditSuggestions';
 import { addApplied, stillApplied, suggestEdits, type EditSuggestion } from '../lib/landLearning';
+import { BeatOverlay, BeatToggles, TempoPanel, bpmLabelOf, useBeats, useMetronome, useTempoPrefs } from './TempoTools';
+import { nearestBeat } from '@shared/tempo';
 
 const HEIGHT = 150;
 const ZOOM_MAX_X = 64;
@@ -97,6 +99,16 @@ export function SpotifyWaveformView({ track, edit, onChange, full = false, showN
   }, [d]); // eslint-disable-line react-hooks/exhaustive-deps
   const patch = (p: Partial<Draft>) => setD(cur => ({ ...cur, ...p }));
 
+  // ── Tempo: yours, or what Runway heard ────────────────────────────────
+  const tprefs = useTempoPrefs();
+  // Older captures only have the ending's tempo: use that until the song is heard again.
+  const heardTempo = useMemo(() => wave?.tempo
+    ?? (wave?.beats && wave.beats.beats.length > 1 ? { sections: [{ startSec: wave.beats.beats[0], bpm: wave.beats.bpm }], confidence: wave.beats.confidence } : null),
+  [wave?.tempo, wave?.beats]);
+  const tempoMap = edit.tempoMap ?? heardTempo;
+  const { beats, nums } = useBeats(tempoMap, dur);
+  const snapLand = (sec: number) => (tprefs.snap && beats.length ? nearestBeat(beats, sec) : sec);
+
   // Silence trims and a learned 0:00 for values not set yet (suggestions only).
   const landLearnedAt = useAppStore(st => st.config.landLearning?.at);
   const suggestion = useMemo(() => {
@@ -105,10 +117,10 @@ export function SpotifyWaveformView({ track, edit, onChange, full = false, showN
       startSec: d.start > 0.05 ? d.start : undefined,
       endSec: d.end < dur - 0.05 ? d.end : undefined,
       landSec: d.land ?? undefined,
-    });
+    }, tprefs.snap ? { beats } : undefined);
     return sg.startSec !== undefined || sg.endSec !== undefined || sg.landSec !== undefined ? sg : null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wave, d.start, d.end, d.land, dur, landLearnedAt]);
+  }, [wave, d.start, d.end, d.land, dur, landLearnedAt, tprefs.snap, beats]);
 
   // ── Zoom ──────────────────────────────────────────────────────────────
   const [zoomX, setZoomX] = useState(1);
@@ -169,6 +181,15 @@ export function SpotifyWaveformView({ track, edit, onChange, full = false, showN
     return () => cancelAnimationFrame(raf);
   }, [ph?.playing]);
   const playhead = ph ? Math.min(dur, ph.pos + (ph.playing ? (now - ph.at) / 1000 : 0)) : null;
+  // Click on the beat while the song plays (timed from Spotify's playhead).
+  const clickCtx = useMemo(() => (tprefs.clickOn ? new AudioContext() : null), [tprefs.clickOn]);
+  useEffect(() => () => { void clickCtx?.close(); }, [clickCtx]);
+  const phRef = useRef(ph);
+  phRef.current = ph;
+  useMetronome({
+    ctx: clickCtx, playing: !!ph?.playing, beats, nums, on: tprefs.clickOn, volume: tprefs.clickVolume,
+    position: () => { const p = phRef.current; return p && p.playing ? p.pos + (Date.now() - p.at) / 1000 : null; },
+  });
 
   // Preview: hear the fades, stop at End (like the audio editor's preview).
   useEffect(() => {
@@ -357,7 +378,7 @@ export function SpotifyWaveformView({ track, edit, onChange, full = false, showN
         {d.land === null ? (
           <button
             className="btn-secondary"
-            onClick={() => patch({ land: playhead !== null && playhead >= d.start && playhead <= d.end ? playhead : d.end })}
+            onClick={() => patch({ land: playhead !== null && playhead >= d.start && playhead <= d.end ? snapLand(playhead) : d.end })}
             title="Mark where the countdown hits 0:00. Or Option-click the waveform."
           >
             + 0:00 marker
@@ -379,6 +400,7 @@ export function SpotifyWaveformView({ track, edit, onChange, full = false, showN
           <button className="editor-zoom-btn" onClick={() => setZoomY(z => Math.min(ZOOM_MAX_Y, +(z * ZOOM_FACTOR).toFixed(3)))} title="Height zoom in (Shift++)">+</button>
           <button className="editor-zoom-btn" onClick={() => setZoomY(1)} title="Reset (Shift+0)">⟲</button>
         </div>
+        {full && <BeatToggles bpmLabel={bpmLabelOf(tempoMap, dur)} />}
         {waveformsOn && (scanningThis
           ? <button className="btn-secondary" onClick={() => waveformScanner.stop()}>Stop scan</button>
           : <button
@@ -412,7 +434,7 @@ export function SpotifyWaveformView({ track, edit, onChange, full = false, showN
           if (t.closest('.editor-handle') || t.closest('.editor-marker')) return;
           const rect = e.currentTarget.getBoundingClientRect();
           const sec = pxToSec(e.clientX - rect.left, rect.width);
-          if (e.altKey) { patch({ land: Math.max(d.start, Math.min(d.end, sec)) }); return; }
+          if (e.altKey) { patch({ land: Math.max(d.start, Math.min(d.end, snapLand(sec))) }); return; }
           void playFrom(sec);
         }}
         onWheel={e => {
@@ -422,6 +444,7 @@ export function SpotifyWaveformView({ track, edit, onChange, full = false, showN
         }}
       >
         <canvas ref={canvasRef} style={{ width: '100%', height: '100%', display: 'block' }} />
+        <BeatOverlay map={tempoMap} beats={beats} secToPct={secToPct} show={tprefs.showBeats} />
         <DragHandle
           side="left"
           pct={secToPct(d.start)}
@@ -454,7 +477,7 @@ export function SpotifyWaveformView({ track, edit, onChange, full = false, showN
             pxToSec={pxToSec}
             trimStart={d.start}
             trimEnd={d.end}
-            onChange={v => patch({ land: Math.max(d.start, Math.min(d.end, v)) })}
+            onChange={v => patch({ land: Math.max(d.start, Math.min(d.end, snapLand(v))) })}
             label={formatDuration(d.land)}
           />
         )}
@@ -506,7 +529,16 @@ export function SpotifyWaveformView({ track, edit, onChange, full = false, showN
           </button>
         </div>
       )}
-      {full && <BeatSummary beats={wave?.beats} />}
+      {full && (
+        <TempoPanel
+          durSec={dur}
+          detected={heardTempo}
+          value={edit.tempoMap}
+          onChange={m => onChange({ ...edit, tempoMap: m })}
+          playheadSec={playhead}
+          analyzing={false}
+        />
+      )}
       {suggestion && full && (
         <EditSuggestions
           s={suggestion}

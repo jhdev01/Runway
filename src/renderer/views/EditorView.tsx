@@ -11,8 +11,11 @@ import { analyzeTrackNotes } from '../lib/keyAnalysis';
 import { profileOf } from '@shared/keyLearn';
 import type { KeyDetectResult } from '@shared/keyDetect';
 import { InfoTip } from '../components/InfoTip';
-import { BeatSummary, EditSuggestions, SuggestionMarkers } from '../components/EditSuggestions';
-import { addApplied, bufferBeats, bufferEnvelope, removeTrackSuggestions, stillApplied, suggestEdits, type EditSuggestion } from '../lib/landLearning';
+import { EditSuggestions, SuggestionMarkers } from '../components/EditSuggestions';
+import { addApplied, bufferBeats, bufferEnvelope, bufferTempo, removeTrackSuggestions, stillApplied, suggestEdits, type EditSuggestion } from '../lib/landLearning';
+import { BeatOverlay, BeatToggles, KeyPanelButton, TempoPanel, bpmLabelOf, useBeats, useKeyPanel, useMetronome, useTempoPrefs } from '../components/TempoTools';
+import { keyColor as keyColorFold, displayKey as displayKeyFold } from '@shared/music';
+import { mainBpm, nearestBeat, type TempoMap } from '@shared/tempo';
 
 /**
  * Non-destructive audio editor — pick a track, set trim points and fades,
@@ -25,6 +28,12 @@ import { addApplied, bufferBeats, bufferEnvelope, removeTrackSuggestions, stillA
 type TrackFilter = 'inPlaylists' | 'library' | 'all';
 
 const RETURN_LABEL: Record<string, string> = { library: 'Library', playlists: 'Playlists', live: 'Live', schedule: 'Schedule', actions: 'Actions', settings: 'Settings' };
+
+/** The operator's own tempo for a Library song, if set. */
+function allTracksForTempo(trackId: string | null | undefined): TempoMap | undefined {
+  // eslint-disable-next-line react-hooks/rules-of-hooks
+  return useAppStore(s => (trackId ? s.config.tracks.find(t => t.id === trackId)?.tempoMap : undefined));
+}
 
 export function EditorView() {
   const allTracks = useAppStore(s => s.config.tracks);
@@ -140,16 +149,41 @@ export function EditorView() {
   const bufferBeatInfo = useMemo(() => (buffer ? bufferBeats(buffer) : null), [buffer]);
   const bufferEnv = useMemo(() => (buffer ? { ...bufferEnvelope(buffer), beats: bufferBeatInfo ?? undefined } : null), [buffer, bufferBeatInfo]);
   useEffect(() => { setSuggestUsed(false); setUsedSugg({}); }, [trackId]);
+  // ── Tempo: yours, or what Runway heard (worked out once per song) ─────
+  const tprefs = useTempoPrefs();
+  const [heardTempo, setHeardTempo] = useState<TempoMap | null>(null);
+  const [tempoBusy, setTempoBusy] = useState(false);
+  useEffect(() => {
+    setHeardTempo(null);
+    if (!buffer || !trackId) return;
+    setTempoBusy(true);
+    // Let the page draw first: the analysis takes about a second.
+    const t = window.setTimeout(() => {
+      const m = bufferTempo(buffer, `track:${trackId}:${buffer.length}`);
+      setHeardTempo(m);
+      setTempoBusy(false);
+      // Library BPM: fill in when the song has none yet.
+      const tr = useAppStore.getState().config.tracks.find(x => x.id === trackId);
+      const b = mainBpm(m, buffer.duration);
+      if (tr && !tr.bpm && !tr.tempoMap && b) updateTrack(trackId, { bpm: b });
+    }, 60);
+    return () => window.clearTimeout(t);
+  }, [buffer, trackId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const yourTempo = allTracksForTempo(trackId);
+  const tempoMap = yourTempo ?? heardTempo;
+  const { beats, nums } = useBeats(tempoMap, buffer?.duration ?? 0);
+  const snapLand = (sec: number) => (tprefs.snap && beats.length ? nearestBeat(beats, sec) : sec);
+
   const suggestion = useMemo(() => {
     if (!bufferEnv || !buffer) return null;
     const s = suggestEdits(bufferEnv, buffer.duration, {
       startSec: startSec > 0.01 ? startSec : undefined,
       endSec: endSec < buffer.duration - 0.01 ? endSec : undefined,
       landSec: landSec ?? undefined,
-    });
+    }, tprefs.snap ? { beats } : undefined);
     return s.startSec !== undefined || s.endSec !== undefined || s.landSec !== undefined ? s : null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bufferEnv, startSec, endSec, landSec, landLearnedAt]);
+  }, [bufferEnv, startSec, endSec, landSec, landLearnedAt, tprefs.snap, beats]);
 
   const previewSourceRef = useRef<AudioBufferSourceNode | null>(null);
   const previewGainRef = useRef<GainNode | null>(null);
@@ -157,6 +191,11 @@ export function EditorView() {
   const previewStartBufferOffsetRef = useRef<number>(0);
   const [previewing, setPreviewing] = useState(false);
   const [playheadSec, setPlayheadSec] = useState<number>(0);
+  useMetronome({
+    ctx: previewing ? audio.getContextForEditor() : null,
+    playing: previewing, beats, nums, on: tprefs.clickOn, volume: tprefs.clickVolume,
+    position: () => previewStartBufferOffsetRef.current + (audio.getContextForEditor().currentTime - previewStartCtxTimeRef.current),
+  });
 
   // Zoom state. zoomX = horizontal (time) magnification, zoomY = vertical
   // (amplitude) magnification. scrollX is in unitless 0..1 (% of virtual width).
@@ -201,6 +240,8 @@ export function EditorView() {
   const containerRef = useRef<HTMLDivElement | null>(null);
 
   const selectedTrack = allTracks.find(t => t.id === trackId);
+  const keyPanel = useKeyPanel(trackId, selectedTrack?.key);
+  const keyModeFold = useAppStore(st => st.config.defaults.keyDisplayMode ?? 'sharp');
 
   // Load buffer when track changes — reuse the audio engine's cache.
   useEffect(() => {
@@ -651,6 +692,14 @@ export function EditorView() {
           </>
         )}
 
+        {selectedTrack && (
+          <KeyPanelButton
+            keyLabel={selectedTrack.key ? displayKeyFold(selectedTrack.key, keyModeFold) : null}
+            colors={selectedTrack.key ? keyColorFold(selectedTrack.key) : null}
+            open={keyPanel.open}
+            onToggle={() => keyPanel.setOpen(o => !o)}
+          />
+        )}
         <button
           className={padOpen ? 'btn-primary' : 'btn-secondary'}
           onClick={() => setPadOpen(o => !o)}
@@ -672,6 +721,7 @@ export function EditorView() {
           <button className="editor-zoom-btn" onClick={zoomYIn} title="Vertical zoom in (Shift++)">+</button>
           <button className="editor-zoom-btn" onClick={resetZoomY} title="Reset (Shift+0)">⟲</button>
         </div>
+        {buffer && <BeatToggles bpmLabel={bpmLabelOf(tempoMap, buffer.duration)} />}
       </div>
 
       <div className="editor-canvas-wrap">
@@ -688,7 +738,7 @@ export function EditorView() {
             // Alt/Option-click drops or moves the timer-end marker. Clamps
             // to the current trim region. Adds the marker if not yet set.
             if (e.altKey) {
-              setLandSec(Math.max(startSec, Math.min(endSec, sec)));
+              setLandSec(Math.max(startSec, Math.min(endSec, snapLand(sec))));
               return;
             }
             void startPreviewAt(sec);
@@ -701,6 +751,7 @@ export function EditorView() {
           }}
         >
           <canvas ref={canvasRef} style={{ width: '100%', height: '100%', display: 'block' }} />
+          {buffer && <BeatOverlay map={tempoMap} beats={beats} secToPct={secToPct} show={tprefs.showBeats} />}
           {!buffer && (
             <div className="editor-empty">
               {selectedTrack ? (loading ? 'Loading…' : 'No waveform') : 'Select a track to begin'}
@@ -742,7 +793,7 @@ export function EditorView() {
                   pxToSec={pxToSec}
                   trimStart={startSec}
                   trimEnd={endSec}
-                  onChange={v => setLandSec(Math.max(startSec, Math.min(endSec, v)))}
+                  onChange={v => setLandSec(Math.max(startSec, Math.min(endSec, snapLand(v))))}
                   label={formatDuration(landSec)}
                 />
               )}
@@ -781,7 +832,7 @@ export function EditorView() {
       )}
 
       {buffer && (
-        <div className="editor-footer editor-footer-2col" style={{ maxHeight: '45vh', overflowY: 'auto' }}>
+        <div className={`editor-footer editor-footer-2col ${keyPanel.open ? '' : 'key-folded'}`} style={{ maxHeight: '45vh', overflowY: 'auto' }}>
           <div className="editor-footer-main">
           {selectedTrack && stillApplied(selectedTrack.suggestApplied, { startSec: selectedTrack.trimStartSec, endSec: selectedTrack.trimEndSec, landSec: selectedTrack.editServiceLandSec }) && (
             <div className="edit-suggestions">
@@ -806,7 +857,18 @@ export function EditorView() {
               </button>
             </div>
           )}
-          <BeatSummary beats={bufferBeatInfo} />
+          <TempoPanel
+            durSec={buffer.duration}
+            detected={heardTempo}
+            value={yourTempo}
+            analyzing={tempoBusy}
+            playheadSec={playheadSec}
+            onChange={m => {
+              if (!trackId) return;
+              const b = m ? mainBpm(m, buffer.duration) : mainBpm(heardTempo, buffer.duration);
+              updateTrack(trackId, { tempoMap: m, ...(b ? { bpm: b } : {}) });
+            }}
+          />
           {suggestion && (
             <EditSuggestions
               s={suggestion}
@@ -848,7 +910,7 @@ export function EditorView() {
             {landSec === null ? (
               <button
                 className="btn-secondary"
-                onClick={() => setLandSec(playheadSec >= startSec && playheadSec <= endSec ? playheadSec : endSec)}
+                onClick={() => setLandSec(playheadSec >= startSec && playheadSec <= endSec ? snapLand(playheadSec) : endSec)}
                 title="Mark a position where the countdown timer should hit zero. The track keeps playing past it as a tail."
               >
                 + Timer-end marker
@@ -878,7 +940,7 @@ export function EditorView() {
             {saveStatus && <span style={{ color: 'var(--accent-bright)', fontSize: 13 }}>{saveStatus}</span>}
           </div>
           </div>
-          {selectedTrack && (
+          {selectedTrack && keyPanel.open && (
             <aside className="editor-key-card">
             <KeyAnalysisPanel
               currentKey={selectedTrack.key}

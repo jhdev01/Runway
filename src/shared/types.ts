@@ -29,6 +29,9 @@ export interface Track {
   albumArtUrl?: string;
   key?: KeyName;
   bpm?: number;
+  /** Tempo set by the operator in the Editor, including tempo changes (wins
+   *  over the detected one; `bpm` follows its main tempo). */
+  tempoMap?: import('./tempo').TempoMap;
   addedAt: string;          // ISO timestamp
   // Key detected from the audio itself (Library → "Detect keys"). Kept
   // separate from `key` so the operator's own tag is never overwritten —
@@ -855,6 +858,13 @@ export interface AppConfig {
     // Shows testing tools meant for development (e.g. the Library "Key
     // test" that scores key detection against the operator's own tags).
     developerMode?: boolean;
+    /** Editor: draw beat bars on the waveform (default on). */
+    showBeats?: boolean;
+    /** Editor: the suggested 0:00 and 0:00 marks set by hand land on a beat (default on). */
+    snapToBeat?: boolean;
+    /** Editor: a click on every beat while previewing (default off), and its volume 0…1. */
+    clickOn?: boolean;
+    clickVolume?: number;
   };
   // Engine
   sampleRate: number;
@@ -1177,6 +1187,7 @@ export const IPC = {
   SPOTIFY_WAVEFORM_GET: 'spotify:waveformGet',
   SPOTIFY_WAVEFORM_COVERAGE: 'spotify:waveformCoverage',
   SPOTIFY_WAVEFORM_KEYS: 'spotify:waveformKeys',
+  SPOTIFY_WAVEFORM_TEMPOS: 'spotify:waveformTempos',
   STORE_OPEN: 'purchases:openStore',
   APPLE_STORE_LOOKUP: 'purchases:appleLookup',
   PURCHASES_FIND: 'purchases:find',
@@ -1232,6 +1243,8 @@ export interface SpotifyWaveform {
   keyMiss?: SpotifyKeyMiss;
   /** Tempo, beats and the ringing last note, from the ending Runway heard. */
   beats?: import('./beats').BeatInfo;
+  /** Tempo over the whole song, from what Runway heard (see shared/tempo.ts). */
+  tempo?: import('./tempo').TempoMap;
   binSec: number;          // seconds per column
   durationSec: number;
   peaks: number[];         // 0…1 per column; -1 = that part hasn't been heard yet
@@ -1268,6 +1281,8 @@ export interface SpotifyTrackEdit {
   key?: KeyName;
   /** True when Find keys set `key` on its own (not learned from; any hand edit clears it). */
   keyAuto?: boolean;
+  /** Tempo set by the operator in the Editor (wins over the detected one). */
+  tempoMap?: import('./tempo').TempoMap;
 }
 
 /** One command to the Spotify desktop app (macOS, experimental). */
