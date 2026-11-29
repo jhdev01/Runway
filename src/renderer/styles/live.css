@@ -3034,27 +3034,27 @@
 .upnext-action-when { display: flex; flex-direction: column; align-items: flex-end; }
 .upnext-action-when small { font-size: 12px; color: var(--text-dim); }
 
-/* ═════ Post-service is green (pad stays purple, service blue, stop red) ═════ */
-:root { --post: #4ade80; --post-strong: #15803d; --post-strong-hover: #16a34a; --post-soft: rgba(74, 222, 128, 0.12); --post-line: rgba(74, 222, 128, 0.45); --post-light: #dcfce7; }
+/* ═════ Post-service colour (bright purple; the pad keeps its deep violet) ═════ */
+:root { --post: #c084fc; --post-strong: #9333ea; --post-strong-hover: #a855f7; --post-soft: rgba(192, 132, 252, 0.13); --post-line: rgba(192, 132, 252, 0.45); --post-light: #f3e8ff; }
 .action-btn.post { background: var(--post-strong); }
 .action-btn.post:hover:not(:disabled) { background: var(--post-strong-hover); }
-.action-btn.post.post-confirm, .action-btn.post.post-confirm:hover { background: #166534; }
+.action-btn.post.post-confirm, .action-btn.post.post-confirm:hover { background: #7e22ce; }
 .medium-countdown-header { color: var(--post); }
 .medium-countdown-dot { background: var(--post); }
 .hero-pad .medium-countdown-header { color: #c4b5fd; }
 .hero-pad .medium-countdown-dot { background: #a78bfa; }
-.hero-meta-item.hero-post-tile { border-color: var(--post-line); background: #121a15; }
+.hero-meta-item.hero-post-tile { border-color: var(--post-line); background: #18141d; }
 .hero-post-tile .hero-meta-label { color: var(--post); }
 .hero-post-tile .hero-meta-label i { background: var(--post); }
-.hero-post-tile-stop { border-color: rgba(74, 222, 128, 0.5); background: var(--post-soft); color: var(--post-light); }
-.hero-post-tile-stop:hover { background: rgba(74, 222, 128, 0.22); }
+.hero-post-tile-stop { border-color: var(--post-line); background: var(--post-soft); color: var(--post-light); }
+.hero-post-tile-stop:hover { background: rgba(192, 132, 252, 0.24); }
 .hero-post-tile-stop.confirm { background: var(--post-strong); border-color: var(--post-strong); color: #fff; }
 .runway-swap-arrow { color: var(--post); }
-.runway-swap-target { color: #86efac; }
+.runway-swap-target { color: #d8b4fe; }
 
 /* The "then" bar: one line of text, details on a second line, never wrapping into three. */
 .stage > .then-card {
-  background: #0f1a14; border-color: var(--post-line);
+  background: #17131c; border-color: var(--post-line);
   display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 20px; flex-wrap: nowrap;
 }
 .then-card-when { color: var(--post); white-space: nowrap; font-size: 13px; }
@@ -3062,7 +3062,7 @@
 .then-card-what { font-size: 19px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .then-card-detail { font-size: 13px; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .then-card-actions { margin-left: 0; flex-wrap: nowrap; }
-.then-chip { border-color: rgba(74, 222, 128, 0.55); color: var(--post); white-space: nowrap; background: transparent; padding: 6px 12px; font-size: 13px; }
+.then-chip { border-color: var(--post-line); color: var(--post); white-space: nowrap; background: transparent; padding: 6px 12px; font-size: 13px; }
 .then-card-in { font-family: 'IBM Plex Mono', monospace; font-size: 14px; color: #cfd5dd; white-space: nowrap; }
 @media (max-width: 1250px) { .then-card-actions { display: none; } }
 
@@ -3086,7 +3086,7 @@
   background: #1a1d22; border: 1px solid var(--border-bright); box-shadow: 0 18px 40px rgba(0, 0, 0, 0.55);
   flex-direction: column; gap: 10px;
 }
-.stage > .then-card:hover .then-pop { display: flex; }
+.then-pop { display: flex !important; }
 .then-pop-head { font-size: 11.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-dim); }
 .then-pop-row { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 10px; align-items: start; }
 .then-pop-icon { width: 26px; height: 26px; border-radius: 50%; border: 1.5px solid; display: grid; place-items: center; font-size: 12px; }
@@ -3094,3 +3094,16 @@
 .then-pop-what { font-size: 14px; font-weight: 600; color: var(--text); white-space: normal; line-height: 1.35; }
 .then-pop-tag { display: inline-block; font-size: 10.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; padding: 2px 7px; border-radius: 5px; margin-right: 8px; vertical-align: 1px; }
 .then-pop-name { font-size: 12.5px; color: var(--text-dim); }
+
+/* "N actions ▾" button on the then bar */
+.then-actions-btn {
+  display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px 0 10px; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--post-line); background: var(--post-soft); color: var(--post-light);
+  font: 600 13.5px var(--font-ui); white-space: nowrap;
+}
+.then-actions-btn:hover, .then-actions-btn.on { background: rgba(192, 132, 252, 0.24); border-color: var(--post); }
+.then-actions-icons { display: inline-flex; gap: 2px; }
+.then-actions-icons i { font-style: normal; width: 20px; height: 20px; border-radius: 50%; background: #0d0f12; display: grid; place-items: center; font-size: 10px; }
+.then-actions-caret { font-size: 11px; opacity: 0.8; transition: transform 0.15s; }
+.then-actions-btn.on .then-actions-caret { transform: rotate(180deg); }
+.then-card-text { cursor: default; }

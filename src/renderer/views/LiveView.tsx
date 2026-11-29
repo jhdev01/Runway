@@ -569,6 +569,14 @@ export function LiveView() {
     ];
   }, [playlists, spotifyMine, spotifyCache, spotifyPlSettings]);
   const [chosenPostId, setChosenPostId] = useState<string>('');
+  // The "then" bar's actions pop-up (opened by its button, closed by a click elsewhere).
+  const [thenOpen, setThenOpen] = useState(false);
+  useEffect(() => {
+    if (!thenOpen) return;
+    const close = () => setThenOpen(false);
+    window.addEventListener('click', close);
+    return () => window.removeEventListener('click', close);
+  }, [thenOpen]);
   const [postPickerOpen, setPostPickerOpen] = useState(false);
   // Auto-track the active service's post-service playlist so the
   // picker matches whichever service just finished. Without this the
@@ -1907,8 +1915,8 @@ export function LiveView() {
                   <div className="then-card-text">
                     <div className="then-card-what">Then <strong>{runwayTruncation.swapToPlaylistName}</strong> takes over</div>
                     {details && <div className="then-card-detail">{details}</div>}
-                    {acts.length > 0 && (
-                      <div className="then-pop" role="tooltip">
+                    {acts.length > 0 && thenOpen && (
+                      <div className="then-pop" role="dialog" onClick={e => e.stopPropagation()}>
                         <div className="then-pop-head">What happens at {new Date(runwayTruncation.fireMs).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })}</div>
                         {acts.map(({ action }) => {
                           const meta = ACTION_META[action.payload.type];
@@ -1928,12 +1936,21 @@ export function LiveView() {
                       </div>
                     )}
                   </div>
-                  <div className="then-card-actions">
-                    {acts.map(({ action }) => {
-                      const meta = ACTION_META[action.payload.type];
-                      return <span key={action.id} className="then-chip" title={describeAction(action)}>{meta.icon} {action.label || meta.label}</span>;
-                    })}
-                  </div>
+                  {acts.length > 0 && (
+                    <button
+                      type="button"
+                      className={`then-actions-btn ${thenOpen ? 'on' : ''}`}
+                      aria-expanded={thenOpen}
+                      onClick={e => { e.stopPropagation(); setThenOpen(o => !o); }}
+                      title="See what each action does"
+                    >
+                      <span className="then-actions-icons" aria-hidden>
+                        {acts.slice(0, 3).map(({ action }) => <i key={action.id} style={{ color: ACTION_META[action.payload.type].color }}>{ACTION_META[action.payload.type].icon}</i>)}
+                      </span>
+                      {acts.length} action{acts.length === 1 ? '' : 's'}
+                      <span className="then-actions-caret" aria-hidden>▾</span>
+                    </button>
+                  )}
                   <div className="then-card-in">in {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}</div>
                 </>
               );
