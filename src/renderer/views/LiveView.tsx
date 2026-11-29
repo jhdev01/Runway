@@ -1246,7 +1246,9 @@ export function LiveView() {
             </div>
           )}
 
-          {activeService && !padAfterStart && (
+          {/* Hidden while post-service plays after the service has started:
+              the tiles would describe a service that is already over. */}
+          {activeService && !padAfterStart && !(currentRunway?.isPostService && postServiceEndMs > Date.now() && targetMs <= Date.now()) && (
             <div className="hero-meta">
               {(() => {
                 // The last song before 0:00, once the runway is armed and its
