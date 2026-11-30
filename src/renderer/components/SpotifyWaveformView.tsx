@@ -84,18 +84,21 @@ export function SpotifyWaveformView({ track, edit, onChange, full = false, showN
     const t = window.setTimeout(() => {
       committed.current = s;
       const r = (v: number) => Math.round(v * 10) / 10;
+      // 0:00 to the millisecond: rounding it to 0.1 s moved a mark set on a
+      // beat (zoomed in) back off the beat, as if it wouldn't move.
+      const rLand = (v: number) => Math.round(v * 1000) / 1000;
       onChange({
         ...edit,
         trimStartSec: d.start > 0.05 ? r(d.start) : undefined,
         trimEndSec: d.end < dur - 0.05 ? r(d.end) : undefined,
         fadeInSec: d.fadeIn > 0.05 ? r(d.fadeIn) : undefined,
         fadeOutSec: d.fadeOut > 0.05 ? r(d.fadeOut) : undefined,
-        landSec: d.land !== null ? r(d.land) : undefined,
+        landSec: d.land !== null ? rLand(d.land) : undefined,
         landAuto: d.land !== null && autoLand.current !== null && Math.abs(d.land - autoLand.current) < 0.05 ? true : undefined,
         suggestApplied: stillApplied(usedSugg.current, {
           startSec: d.start > 0.05 ? r(d.start) : undefined,
           endSec: d.end < dur - 0.05 ? r(d.end) : undefined,
-          landSec: d.land !== null ? r(d.land) : undefined,
+          landSec: d.land !== null ? rLand(d.land) : undefined,
         }) ?? undefined,
       });
     }, COMMIT_MS);
