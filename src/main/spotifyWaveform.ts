@@ -10,16 +10,15 @@
 // changes the volume of Spotify. Waveforms are saved under userData, one
 // small file per song.
 
-import { app } from 'electron';
+import { app, utilityProcess, type UtilityProcess } from 'electron';
 import { spawn, type ChildProcessWithoutNullStreams } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { osa, num } from './spotifyTimingTest';
 import type { KeyName, SpotifyKeyGuess, SpotifyKeyMiss, SpotifyWaveform, SpotifyWaveformStatus } from '../shared/types';
-import { detectKey, extractKeyFeatures, scoreKeyFeatures } from '../shared/keyDetect';
-import { analyzeBeats, onsetCurve, type BeatInfo } from '../shared/beats';
-import { analyzeOnsets, mainBpm, TEMPO_ALGO, type TempoHint, type TempoMap } from '../shared/tempo';
-import { profileOf, noteMapOf } from '../shared/keyLearn';
+import type { BeatInfo } from '../shared/beats';
+import { mainBpm, TEMPO_ALGO, type TempoHint, type TempoMap } from '../shared/tempo';
+import { runFinish, tempoFromOnsets as tempoInline, type FinishJob, type FinishResult, type TempoJob } from './analysisWorker';
 
 const BIN_SEC = 0.1;            // one waveform column per 0.1 s of song
 const POLL_MS = 400;            // how often Spotify's playhead is read
@@ -102,14 +101,58 @@ function onsetsFrom(r: unknown): Onsets | undefined {
   } catch { return undefined; }
 }
 
-/** The tempo from everything heard of a song (needs 20 s or more). */
-function tempoFromOnsets(o: Onsets, hint?: TempoHint): TempoMap | null {
-  const heardSec = Math.round(o.heard.reduce((x, y) => x + y, 0) * o.hopSec);
-  if (heardSec < 20) return null;
+// ── Analysis in a helper process ───────────────────────────────────────
+// The beat curve, tempo and key of what was heard take seconds on a long
+// song; run here they froze Runway. They run in a helper process instead
+// (analysisWorker.ts), one job at a time; inline only if it can't start.
+let worker: UtilityProcess | null = null;
+let workerFailed = false;
+let jobId = 1;
+const waiting = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
+function getWorker(): UtilityProcess | null {
+  if (worker || workerFailed) return worker;
   try {
-    const m = analyzeOnsets({ hopSec: o.hopSec, lead: o.lead, flux: Float64Array.from(o.flux), low: Float64Array.from(o.low) }, 0, hint);
-    return m ? { ...m, heardSec } : null;
-  } catch { return null; }
+    const w = utilityProcess.fork(path.join(__dirname, 'analysisWorker.js'), [], { serviceName: 'Runway analysis' });
+    w.on('message', (m: { id: number; ok: boolean; out?: unknown; error?: string }) => {
+      const p = waiting.get(m.id);
+      if (!p) return;
+      waiting.delete(m.id);
+      if (m.ok) p.resolve(m.out); else p.reject(new Error(m.error ?? 'analysis failed'));
+    });
+    w.on('exit', () => {
+      worker = null;
+      for (const p of waiting.values()) p.reject(new Error('analysis helper stopped'));
+      waiting.clear();
+    });
+    worker = w;
+  } catch (e) {
+    console.warn('[spotify-key] analysis helper unavailable, running inline', e);
+    workerFailed = true;
+  }
+  return worker;
+}
+let jobChain: Promise<unknown> = Promise.resolve();
+/** Bumped when a song's drawing is cleared, so analysis started before is dropped. */
+const clearGen = new Map<string, number>();
+/** Runs one analysis job (in order, one at a time). */
+function runJob<T>(job: FinishJob | TempoJob): Promise<T> {
+  const run = jobChain.then(() => new Promise<T>((resolve, reject) => {
+    const w = getWorker();
+    if (!w) {
+      try { resolve((job.kind === 'finish' ? runFinish(job) : tempoInline(job.onsets, job.hint)) as T); } catch (e) { reject(e as Error); }
+      return;
+    }
+    const id = jobId++;
+    waiting.set(id, { resolve: v => resolve(v as T), reject });
+    w.postMessage({ id, job });
+    setTimeout(() => { if (waiting.delete(id)) reject(new Error('analysis timed out')); }, 120_000);
+  }));
+  jobChain = run.catch(() => undefined);
+  return run;
+}
+/** Tempo from a song's saved beat curve, in the helper (null if there's too little). */
+function tempoFromOnsets(o: Onsets, hint?: TempoHint): Promise<TempoMap | null> {
+  return runJob<TempoMap | null>({ kind: 'tempo', onsets: o, hint: hint ?? null }).catch(() => null);
 }
 
 function loadWave(uri: string): Wave | null {
@@ -283,10 +326,6 @@ function joinSlots(secs: number[], slots: Map<number, Slot>, rate: number): Floa
   return out;
 }
 
-const guessOf = (r: ReturnType<typeof detectKey>) => r
-  ? { key: r.key as KeyName, confidence: Math.round(r.confidence * 100) / 100, candidates: r.candidates.slice(0, 3).map(c => c.key as KeyName) }
-  : null;
-
 /** Runs the key detector on what was heard of the song, saves the result, drops the audio. */
 function finishKey(): void {
   const kb = keyBuf;
@@ -304,96 +343,56 @@ function finishKey(): void {
     console.log('[spotify-key]', kb.uri, { skipped: 'too little sound', heardSec: full.length, needSec: KEY_MIN_SEC });
     return;
   }
-  try {
-    const w = loadWave(kb.uri);
-    if (!w) return;
-    try {
-      const tail = full.filter(s => s >= kb.durSec - END_KEY_SEC - 15);
-      // Longest run of consecutive seconds ending last (sample times must be contiguous).
-      let runStart = tail.length - 1;
-      while (runStart > 0 && tail[runStart - 1] === tail[runStart] - 1) runStart--;
-      const run = tail.slice(runStart);
-      if (run.length >= 10) {
-        const b = analyzeBeats(joinSlots(run, kb.slots, kb.rate), kb.rate, run[0]);
-        if (b) {
-          w.beats = b;
-          console.log('[spotify-key] beats', kb.uri, { bpm: b.bpm, confidence: b.confidence, endNote: b.endNote });
-        }
-      }
-    } catch (e) {
-      console.warn('[spotify-key] beat analysis failed', e);
+  // The heavy part runs in the helper; the results are filed when it's done.
+  const audio = joinSlots(full, kb.slots, kb.rate);
+  kb.slots.clear();
+  const uri = kb.uri, durSec = kb.durSec, rate = kb.rate;
+  const gen0 = clearGen.get(uri) ?? 0;
+  void runJob<FinishResult>((() => {
+    const w = loadWave(uri);
+    return { kind: 'finish', rate, durSec, full, audio, onsets: w?.onsets ?? null, hint: w?.hint ?? null, endKeySec: END_KEY_SEC } as FinishJob;
+  })()).then(r => {
+    const w = loadWave(uri);
+    if (!w || (clearGen.get(uri) ?? 0) !== gen0) return;   // re-scan started meanwhile
+    if (r.beats) {
+      w.beats = r.beats;
+      console.log('[spotify-key] beats', uri, { bpm: r.beats.bpm, confidence: r.beats.confidence, endNote: r.beats.endNote });
     }
-    // Tempo over the whole song (with tempo changes): this listen's beat
-    // curve is added to everything heard before (each stretch in its place),
-    // and the tempo is worked out from all of it.
-    try {
-      const runs: number[][] = [];
-      for (const sec of full) {
-        const lastRun = runs[runs.length - 1];
-        if (lastRun && lastRun[lastRun.length - 1] === sec - 1) lastRun.push(sec); else runs.push([sec]);
-      }
-      for (const r of runs.filter(x => x.length >= 8)) {
-        const oc = onsetCurve(joinSlots(r, kb.slots, kb.rate), kb.rate);
-        if (!oc) continue;
-        const nAll = Math.ceil(kb.durSec / oc.hopSec) + 1;
-        if (!w.onsets || Math.abs(w.onsets.hopSec - oc.hopSec) > 1e-6 || w.onsets.flux.length !== nAll) {
-          w.onsets = { hopSec: oc.hopSec, lead: oc.lead, flux: new Float32Array(nAll), low: new Float32Array(nAll), heard: new Uint8Array(nAll) };
-        }
-        const o = w.onsets;
-        const f0 = Math.round(r[0] / oc.hopSec);
-        // The first second of each stretch is the curve settling in: skipped.
-        for (let i = Math.round(1 / oc.hopSec); i < oc.flux.length; i++) {
-          const k = f0 + i;
-          if (k < 0 || k >= nAll) continue;
-          o.flux[k] = oc.flux[i]; o.low[k] = oc.low[i]; o.heard[k] = 1;
-        }
-      }
-      const t = w.onsets ? tempoFromOnsets(w.onsets, w.hint) : null;
-      if (t) {
-        w.tempo = t;
-        console.log('[spotify-key] tempo', kb.uri, { bpm: mainBpm(t, kb.durSec), sig: t.sections[0]?.sig, sections: t.sections.length, heardSec: t.heardSec });
-      }
-    } catch (e) {
-      console.warn('[spotify-key] tempo analysis failed', e);
+    if (r.onsets) w.onsets = r.onsets as Onsets;
+    if (r.tempo) {
+      w.tempo = r.tempo;
+      console.log('[spotify-key] tempo', uri, { bpm: mainBpm(r.tempo, durSec), sig: r.tempo.sections[0]?.sig, sections: r.tempo.sections.length, heardSec: r.tempo.heardSec });
     }
-    const prev = w.key;
-    const feats = extractKeyFeatures(joinSlots(full, kb.slots, kb.rate), kb.rate);
-    if (!feats) return;
-    // The note map (display only) always takes in what was just heard:
-    // new seconds are added to the ones already mapped.
-    const heardMap = noteMapOf(feats, kb.durSec, t => {
-      const c = Math.floor(t);
-      return c < full.length ? full[c] + (t - c) : null;
-    });
-    const noteMap = (prev?.noteMap && prev.noteMap.length === heardMap.length)
-      ? heardMap.map((col, i) => col ?? prev.noteMap![i] ?? null)
-      : heardMap;
-    // A shorter listen doesn't replace a better-informed key guess.
-    if (prev && prev.heardSec > full.length + 5) {
-      w.key = { ...prev, noteMap };
-    } else {
-      const allRes = scoreKeyFeatures(feats);
-      const all = guessOf(allRes);
-      if (!all) return;
-      const tailSecs = full.filter(s => s >= kb.durSec - END_KEY_SEC);
-      const end = tailSecs.length >= 12 ? guessOf(detectKey(joinSlots(tailSecs, kb.slots, kb.rate), kb.rate)) : null;
-      w.key = {
-        ...all,
-        heardSec: full.length,
-        endKey: end && end.key !== all.key ? end.key : undefined,
-        endConfidence: end && end.key !== all.key ? end.confidence : undefined,
-        at: Date.now(),
-        profile: profileOf(allRes),
-        noteMap,
-      };
-      w.keyMiss = undefined;
+    const k = r.key;
+    if (k) {
+      const prev = w.key;
+      // The note map (display only) always takes in what was just heard.
+      const noteMap = (prev?.noteMap && prev.noteMap.length === k.heardMap.length)
+        ? k.heardMap.map((col, i) => col ?? prev.noteMap![i] ?? null)
+        : k.heardMap;
+      // A shorter listen doesn't replace a better-informed key guess.
+      if (prev && prev.heardSec > full.length + 5) {
+        w.key = { ...prev, noteMap };
+      } else if (k.all) {
+        const end = k.end;
+        w.key = {
+          key: k.all.key as KeyName,
+          confidence: k.all.confidence,
+          candidates: k.all.candidates as KeyName[],
+          heardSec: full.length,
+          endKey: end && end.key !== k.all.key ? end.key as KeyName : undefined,
+          endConfidence: end && end.key !== k.all.key ? end.confidence : undefined,
+          at: Date.now(),
+          profile: k.profile,
+          noteMap,
+        };
+        w.keyMiss = undefined;
+      }
+      if (w.key) console.log('[spotify-key]', uri, { key: w.key.key, confidence: w.key.confidence, heardSec: w.key.heardSec });
     }
-    dirty.add(kb.uri);
+    dirty.add(uri);
     saveSoon();
-    console.log('[spotify-key]', kb.uri, { key: w.key.key, confidence: w.key.confidence, heardSec: w.key.heardSec });
-  } catch (e) {
-    console.warn('[spotify-key] detection failed', e);
-  }
+  }).catch(e => console.warn('[spotify-key] analysis failed', e));
 }
 
 function startTap(): void {
@@ -528,7 +527,8 @@ export function spotifyWaveformStatus(): SpotifyWaveformStatus {
   return { enabled, tap: tapState, reason: tapReason };
 }
 
-export function spotifyWaveformGet(uri: string, hint?: TempoHint | null): SpotifyWaveform | null {
+const tempoTried = new Map<string, string>();
+export async function spotifyWaveformGet(uri: string, hint?: TempoHint | null): Promise<SpotifyWaveform | null> {
   const w = loadWave(uri);
   if (!w) return null;
   // A published tempo (MultiTracks) for this song: kept with the waveform so
@@ -536,10 +536,14 @@ export function spotifyWaveformGet(uri: string, hint?: TempoHint | null): Spotif
   const hintChanged = hint && hint.bpm > 0 && (!w.hint || w.hint.bpm !== hint.bpm || w.hint.sig !== hint.sig);
   if (hintChanged) { w.hint = { bpm: hint.bpm, sig: hint.sig }; w.tempo = undefined; dirty.add(uri); saveSoon(); }
   // No current tempo (new detector, new hint): measure again from the saved
-  // beat curve now, for the song being looked at.
+  // beat curve, in the helper (once per state, not on every request).
   if (!w.tempo && w.onsets) {
-    const t = tempoFromOnsets(w.onsets, w.hint);
-    if (t) { w.tempo = t; dirty.add(uri); saveSoon(); }
+    const state = `${w.onsets.heard.reduce((x, y) => x + y, 0)}|${w.hint?.bpm ?? ''}|${w.hint?.sig ?? ''}`;
+    if (tempoTried.get(uri) !== state) {
+      tempoTried.set(uri, state);
+      const t = await tempoFromOnsets(w.onsets, w.hint);
+      if (t && !w.tempo) { w.tempo = t; dirty.add(uri); saveSoon(); }
+    }
   }
   return { binSec: BIN_SEC, durationSec: w.durationSec, peaks: w.peaks, coverage: coverage(w), key: w.key, keyMiss: w.keyMiss, beats: w.beats, tempo: w.tempo };
 }
@@ -550,6 +554,7 @@ export function spotifyWaveformClear(uri: string): void {
   if (!w) return;
   w.peaks = w.peaks.map(() => -1);
   w.onsets = undefined;
+  clearGen.set(uri, (clearGen.get(uri) ?? 0) + 1);
   w.tempo = undefined;
   pendingLevels = pendingLevels.filter(p => p.uri !== uri);
   dirty.add(uri);
@@ -581,22 +586,25 @@ export function spotifyWaveformTempos(uris: string[]): Record<string, number> {
 }
 
 const retempoQueue: string[] = [];
-let retempoTimer: NodeJS.Timeout | null = null;
+let retempoBusy = false;
 function queueRetempo(uri: string): void {
   if (!retempoQueue.includes(uri)) retempoQueue.push(uri);
-  if (retempoTimer) return;
-  const step = () => {
-    retempoTimer = null;
-    const u = retempoQueue.shift();
-    if (!u) return;
-    const w = loadWave(u);
-    if (w && !w.tempo && w.onsets) {
-      const t = tempoFromOnsets(w.onsets, w.hint);
-      if (t) { w.tempo = t; dirty.add(u); saveSoon(); }
+  if (retempoBusy) return;
+  retempoBusy = true;
+  void (async () => {
+    // One at a time, in the helper, so a long list never stalls Runway.
+    while (retempoQueue.length) {
+      const u = retempoQueue.shift()!;
+      const w = loadWave(u);
+      if (!w || w.tempo || !w.onsets) continue;
+      const state = `${w.onsets.heard.reduce((x, y) => x + y, 0)}|${w.hint?.bpm ?? ''}|${w.hint?.sig ?? ''}`;
+      if (tempoTried.get(u) === state) continue;
+      tempoTried.set(u, state);
+      const t = await tempoFromOnsets(w.onsets, w.hint);
+      if (t && !w.tempo) { w.tempo = t; dirty.add(u); saveSoon(); }
     }
-    if (retempoQueue.length) retempoTimer = setTimeout(step, 250);
-  };
-  retempoTimer = setTimeout(step, 250);
+    retempoBusy = false;
+  })();
 }
 
 /** Detected keys (from what Runway heard) for these songs. */
