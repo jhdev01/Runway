@@ -21,7 +21,12 @@ export function ScheduleView() {
   const upsertService = useAppStore(s => s.upsertService);
   const updateConfig = useAppStore(s => s.updateConfig);
   const generateServicesFromPattern = useAppStore(s => s.generateServicesFromPattern);
-  const { controller } = useEngines();
+  const { controller, audio } = useEngines();
+  const armService = useAppStore(s => s.armService);
+  // Weekly edits that also apply to an upcoming service that's already
+  // armed: held here until the operator says whether to update it (which
+  // re-plans its music) or leave it as it is.
+  const [armedPending, setArmedPending] = useState<{ ids: string[]; carry: Partial<ServiceInstance> } | null>(null);
   // Delete via controller so a running service's audio fades out instead of
   // hard-cutting when the user removes it (or hits Clear all).
   const deleteService = (id: string) => controller.deleteServiceWithFade(id);
@@ -188,7 +193,54 @@ export function ScheduleView() {
     if ('postActionSequenceIdOverride' in patch) carry.postActionSequenceIdOverride = next.postActionSequenceIdOverride;
     if (Object.keys(carry).length === 0) return;
     for (const svc of servicesFromRow(row)) upsertService({ ...svc, ...carry });
+    // Already armed (but not playing yet): ask before changing it.
+    const st = useAppStore.getState();
+    const playing = st.currentRunway && st.currentRunway.phase !== 'queued' ? st.currentRunway.serviceId : null;
+    const armed = st.config.services.filter(svc =>
+      svc.status === 'queued' && svc.id !== playing && !svc.isRehearsal
+      && new Date(svc.date + 'T00:00:00').getDay() === row.dayOfWeek
+      && svc.startTime === row.startTime);
+    if (armed.length) {
+      setArmedPending(prev => ({
+        ids: [...new Set([...(prev?.ids ?? []), ...armed.map(x => x.id)])],
+        carry: { ...(prev?.carry ?? {}), ...carry },
+      }));
+    }
   };
+
+  const applyArmedPending = async () => {
+    const p = armedPending;
+    setArmedPending(null);
+    if (!p) return;
+    for (const id of p.ids) {
+      const svc = useAppStore.getState().config.services.find(x => x.id === id);
+      if (!svc || svc.status === 'live' || svc.status === 'completed') continue;
+      upsertService({ ...svc, ...p.carry });
+      // The armed runway: re-plan it with the new settings.
+      const rw = useAppStore.getState().currentRunway;
+      if (rw?.serviceId === id && rw.phase === 'queued') {
+        const res = await armService(id, (fp) => audio.loadBuffer(fp).then(() => undefined));
+        if (!res.ok) setGenerateMsg(`Couldn’t re-arm ${svc.name || 'the service'}: ${res.reason ?? 'unknown'}`);
+      }
+    }
+  };
+
+  const armedList = armedPending
+    ? armedPending.ids.map(id => services.find(x => x.id === id)).filter((x): x is ServiceInstance => !!x)
+    : [];
+  const armedPendingBanner = armedList.length ? (
+    <div className="sched-armed-ask">
+      <div>
+        <strong>Already armed:</strong>{' '}
+        {armedList.map(x => `${x.name || 'Service'} (${formatTime12h(parseTime(x.startTime))}${x.date === todayISO() ? ' today' : `, ${formatDateLong(x.date)}`})`).join(', ')}.
+        {' '}Update {armedList.length === 1 ? 'it' : 'them'} with this change too? Runway re-plans the music for the new settings.
+      </div>
+      <div className="sched-armed-ask-btns">
+        <button type="button" className="btn-primary" onClick={() => void applyArmedPending()}>Update {armedList.length === 1 ? 'it' : 'them'}</button>
+        <button type="button" className="btn-secondary" onClick={() => setArmedPending(null)}>Keep as is</button>
+      </div>
+    </div>
+  ) : null;
 
   const runGenerate = (
     days: number,
@@ -220,6 +272,7 @@ export function ScheduleView() {
       <div className="sched-content">
 
         <section className="sched-section sched-pattern-section">
+          {armedPendingBanner}
           <div className="sched-section-header">
             <div>
               <div className="sched-section-title">
@@ -546,6 +599,7 @@ export function ScheduleView() {
                 <button className="settings-modal-close" onClick={() => setPatternSettingsId(null)} aria-label="Close settings">×</button>
               </div>
               <div className="service-card-body settings-modal-body">
+                {armedPendingBanner}
                 <div className="service-field">
                   <span className="service-field-label">Pre-service playlist</span>
                   <PreServicePlaylistSelect

@@ -1173,3 +1173,8 @@ input.svc-a-name:focus { outline: none; border-color: var(--accent); color: var(
 .sched-day-detail-title { display: flex; align-items: center; gap: 10px; font-size: 17px; margin-bottom: 4px; }
 .sched-day-detail-row strong em { font-style: normal; font-weight: 400; color: var(--text-dim); margin-left: 6px; }
 .sched-day-detail-row { align-items: center; }
+
+/* Weekly edit that also touches an already-armed service: ask. */
+.sched-armed-ask { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 0 0 14px; padding: 12px 16px; border-radius: 12px; border: 1px solid rgba(245, 165, 36, 0.45); background: rgba(245, 165, 36, 0.1); color: var(--text); font-size: 14px; line-height: 1.4; }
+.sched-armed-ask strong { color: #fcd34d; }
+.sched-armed-ask-btns { display: flex; gap: 8px; flex-shrink: 0; }
