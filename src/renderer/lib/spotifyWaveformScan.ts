@@ -124,6 +124,9 @@ class WaveformScanner {
 
     const check = await window.runway.spotify.player({ op: 'check' });
     if (!check.ok) { this.set({ note: check.reason ?? 'Spotify isn’t open.' }); return; }
+    // Re-scan: start this song's drawing and beat curve over, so anything
+    // drawn wrongly before (e.g. while skipping around) goes away.
+    if (opts?.force) for (const t of todo) await window.runway.spotify.waveformClear?.(t.uri).catch(() => undefined);
     // The recorder needs to hear something: Spotify's own volume can't be
     // (near) zero. The Mac itself can be muted.
     const origVol = check.volume ?? 70;

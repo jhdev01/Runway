@@ -107,6 +107,7 @@ declare global {
         /** Keys Runway detected by listening, for songs it has heard. */
         waveformKeys: (uris: string[]) => Promise<Record<string, SpotifyKeyGuess>>;
         waveformTempos: (uris: string[]) => Promise<Record<string, number>>;
+        waveformClear?: (uri: string) => Promise<void>;
       };
       purchases: {
         openStore: (url: string) => Promise<boolean>;

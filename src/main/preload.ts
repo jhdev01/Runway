@@ -62,6 +62,7 @@ const IPC = {
   SPOTIFY_WAVEFORM_COVERAGE: 'spotify:waveformCoverage',
   SPOTIFY_WAVEFORM_KEYS: 'spotify:waveformKeys',
   SPOTIFY_WAVEFORM_TEMPOS: 'spotify:waveformTempos',
+  SPOTIFY_WAVEFORM_CLEAR: 'spotify:waveformClear',
   STORE_OPEN: 'purchases:openStore',
   APPLE_STORE_LOOKUP: 'purchases:appleLookup',
   PURCHASES_FIND: 'purchases:find',
@@ -165,6 +166,7 @@ contextBridge.exposeInMainWorld('runway', {
     waveformCoverage: (uris: string[], edgesSec?: number) => ipcRenderer.invoke(IPC.SPOTIFY_WAVEFORM_COVERAGE, uris, edgesSec),
     waveformKeys: (uris: string[]) => ipcRenderer.invoke(IPC.SPOTIFY_WAVEFORM_KEYS, uris),
     waveformTempos: (uris: string[]) => ipcRenderer.invoke(IPC.SPOTIFY_WAVEFORM_TEMPOS, uris),
+    waveformClear: (uri: string): Promise<void> => ipcRenderer.invoke(IPC.SPOTIFY_WAVEFORM_CLEAR, uri),
   },
   // Buy list: open store pages; pick up bought songs from Downloads.
   purchases: {

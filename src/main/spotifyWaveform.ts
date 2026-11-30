@@ -168,6 +168,25 @@ function coverage(w: Wave | null, edgesSec?: number): number {
   return total ? heard / total : 0;
 }
 
+// Sound heard since the last playhead reading is placed where the song
+// should be by then. If the next reading shows a jump (a seek, a new song),
+// that placement was wrong (it drew loud bits into a quiet ending), so it's
+// held back here until a reading confirms it, and undone if one doesn't.
+let pendingLevels: Array<{ uri: string; bin: number; prev: number; wall: number }> = [];
+function revertSince(sinceWall: number): void {
+  for (let i = pendingLevels.length - 1; i >= 0; i--) {
+    const p = pendingLevels[i];
+    if (p.wall < sinceWall) break;
+    const w = waves.get(p.uri);
+    if (w && p.bin < w.peaks.length) { w.peaks[p.bin] = p.prev; dirty.add(p.uri); }
+  }
+  pendingLevels = pendingLevels.filter(p => p.wall < sinceWall);
+  if (keyBuf) {
+    for (const r of keyBuf.runs) r.chunks = r.chunks.filter(c => c.wall < sinceWall);
+    keyBuf.runs = keyBuf.runs.filter(r => r.chunks.length > 0);
+  }
+}
+
 /** Places one audio buffer's peak on the song's timeline. */
 function onLevel(wallMs: number, durMs: number, peak: number): void {
   const a = anchor;
@@ -190,7 +209,9 @@ function onLevel(wallMs: number, durMs: number, peak: number): void {
   const level = Math.min(1, peak / (a.volume / 100));
   const b0 = Math.max(0, Math.floor(startSec / BIN_SEC));
   const b1 = Math.min(bins - 1, Math.floor(endSec / BIN_SEC));
-  for (let b = b0; b <= b1; b++) w.peaks[b] = Math.max(w.peaks[b], level);
+  for (let b = b0; b <= b1; b++) {
+    if (level > w.peaks[b]) { pendingLevels.push({ uri: a.uri, bin: b, prev: w.peaks[b], wall: wallMs }); w.peaks[b] = level; }
+  }
   if (!keyBuf || keyBuf.uri !== a.uri) {
     // Loudness is arriving but no sound for key listening.
     if (!w.key && (!w.keyMiss || w.keyMiss.why !== 'no-sound')) w.keyMiss = { at: Date.now(), heardSec: 0, why: 'no-sound' };
@@ -464,6 +485,12 @@ async function poll(): Promise<void> {
       if (anchor && (anchor.uri !== next.uri
         || Math.abs(anchor.posSec + (anchor.playing ? (at - anchor.at) / 1000 : 0) - next.posSec) > 0.4)) {
         jumpedAt = at;
+        // What was heard since the last good reading was placed wrongly: undo it.
+        revertSince(anchor.at);
+        saveSoon();
+      } else {
+        // Confirmed: everything before this reading stays.
+        pendingLevels = pendingLevels.filter(p => p.wall >= at);
       }
       prevVolume = anchor?.volume ?? null;
       anchor = next;
@@ -515,6 +542,18 @@ export function spotifyWaveformGet(uri: string, hint?: TempoHint | null): Spotif
     if (t) { w.tempo = t; dirty.add(uri); saveSoon(); }
   }
   return { binSec: BIN_SEC, durationSec: w.durationSec, peaks: w.peaks, coverage: coverage(w), key: w.key, keyMiss: w.keyMiss, beats: w.beats, tempo: w.tempo };
+}
+
+/** Forget a song's waveform and beat curve (a full re-scan draws them again). */
+export function spotifyWaveformClear(uri: string): void {
+  const w = loadWave(uri);
+  if (!w) return;
+  w.peaks = w.peaks.map(() => -1);
+  w.onsets = undefined;
+  w.tempo = undefined;
+  pendingLevels = pendingLevels.filter(p => p.uri !== uri);
+  dirty.add(uri);
+  saveSoon();
 }
 
 /** How much of each song has a waveform (0…1). */

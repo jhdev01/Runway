@@ -12,7 +12,7 @@ import { runSpotifyTimingTest } from './spotifyTimingTest';
 import { spotifyPlayer } from './spotifyPlayer';
 import { stopFastSpotifyVolume } from './spotifyVolume';
 import { openStoreLink, findPurchases, appleStoreLookup } from './purchases';
-import { spotifyWaveformEnable, spotifyWaveformStatus, spotifyWaveformGet, spotifyWaveformCoverage, spotifyWaveformKeys, spotifyWaveformTempos, spotifyWaveformShutdown, spotifyWaveformExportAll, spotifyWaveformImport, spotifyWaveformFolder } from './spotifyWaveform';
+import { spotifyWaveformEnable, spotifyWaveformStatus, spotifyWaveformGet, spotifyWaveformCoverage, spotifyWaveformKeys, spotifyWaveformTempos, spotifyWaveformClear, spotifyWaveformShutdown, spotifyWaveformExportAll, spotifyWaveformImport, spotifyWaveformFolder } from './spotifyWaveform';
 
 // Extra data packed into a config export beside the settings themselves
 // (Spotify waveform captures). Removed again on import.
@@ -981,6 +981,7 @@ function registerIpcHandlers() {
   });
   ipcMain.handle(IPC.PURCHASES_FIND, async (_e, since: unknown) => findPurchases(typeof since === 'number' ? since : Date.now() - 30 * 86400_000));
   ipcMain.handle(IPC.SPOTIFY_WAVEFORM_KEYS, async (_e, uris: unknown) => (Array.isArray(uris) ? spotifyWaveformKeys(uris as string[]) : {}));
+  ipcMain.handle(IPC.SPOTIFY_WAVEFORM_CLEAR, async (_e, uri: unknown) => { if (typeof uri === 'string') spotifyWaveformClear(uri); });
   ipcMain.handle(IPC.SPOTIFY_WAVEFORM_TEMPOS, async (_e, uris: unknown) => (Array.isArray(uris) ? spotifyWaveformTempos(uris as string[]) : {}));
   app.on('will-quit', () => { spotifyWaveformShutdown(); stopFastSpotifyVolume(); });
   ipcMain.handle(IPC.SPOTIFY_PLAYER, async (_e, cmd: SpotifyPlayerCommand) => {

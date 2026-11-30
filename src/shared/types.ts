@@ -1194,6 +1194,7 @@ export const IPC = {
   SPOTIFY_WAVEFORM_COVERAGE: 'spotify:waveformCoverage',
   SPOTIFY_WAVEFORM_KEYS: 'spotify:waveformKeys',
   SPOTIFY_WAVEFORM_TEMPOS: 'spotify:waveformTempos',
+  SPOTIFY_WAVEFORM_CLEAR: 'spotify:waveformClear',
   STORE_OPEN: 'purchases:openStore',
   APPLE_STORE_LOOKUP: 'purchases:appleLookup',
   PURCHASES_FIND: 'purchases:find',
