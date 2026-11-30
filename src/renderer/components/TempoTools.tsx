@@ -29,6 +29,7 @@ export function useTempoPrefs() {
     snap: ui?.snapToBeat ?? true,
     clickOn: ui?.clickOn ?? false,
     clickVolume: ui?.clickVolume ?? 0.6,
+    beatLines: ui?.beatLines ?? 0.3,
     set,
   };
 }
@@ -51,6 +52,16 @@ export function BeatToggles({ bpmLabel }: { bpmLabel: string | null }) {
         title={p.showBeats ? 'Hide the beat bars' : 'Show a bar on every beat (zoom in to see them)'}
         extra={bpmLabel ? <span className="tt-switch-val">{bpmLabel}</span> : null}
       />
+      {p.showBeats && (
+        <label className="tt-vol lines" title="How bright the beat lines are">
+          <span className="tt-vol-ico" aria-hidden>Lines</span>
+          <input
+            type="range" min={0.05} max={1} step={0.05} value={p.beatLines}
+            onChange={e => p.set({ beatLines: Number(e.target.value) })}
+            aria-label="Beat line brightness"
+          />
+        </label>
+      )}
       <Switch
         on={p.snap} label="Snap to beat" onClick={() => p.set({ snapToBeat: !p.snap })}
         title={p.snap ? 'The suggested 0:00 and 0:00 marks you set land on a beat. Hold Option while placing one to skip it.' : 'Put 0:00 exactly where you place it'}
@@ -120,6 +131,8 @@ export function BeatOverlay({ map, beats, secToPct, show }: {
     return () => ro.disconnect();
   }, []);
   const nums = useMemo(() => (map ? beatNumbers(map, beats) : []), [map, beats]);
+  const lineA = useTempoPrefs().beatLines;
+  const vars = { ['--down-a' as string]: String(lineA), ['--beat-a' as string]: String(Math.round(lineA * 0.4 * 1000) / 1000) } as React.CSSProperties;
   if (!show || !map || beats.length < 2) return <div ref={ref} className="tt-beats" />;
   // How far apart beats are on screen: too close and only bar lines show; closer still, nothing.
   const px = ((secToPct(beats[Math.min(beats.length - 1, 10)]) - secToPct(beats[0])) / Math.min(beats.length - 1, 10)) * w / 100;
@@ -143,7 +156,7 @@ export function BeatOverlay({ map, beats, secToPct, show }: {
   const sorted = map.sections.slice().sort((a, b) => a.startSec - b.startSec);
   const ramps = sorted.map((s, i) => ({ s, end: sorted[i + 1]?.startSec })).filter(x => x.s.bpmEnd !== undefined);
   return (
-    <div ref={ref} className="tt-beats" aria-hidden>
+    <div ref={ref} className="tt-beats" aria-hidden style={vars}>
       {ramps.map(({ s, end }, i) => {
         const a = secToPct(s.startSec), b = end !== undefined ? secToPct(end) : 100;
         if (b < 0 || a > 100) return null;
@@ -222,9 +235,16 @@ export function TempoPanel({ durSec, detected, value, onChange, playheadSec, ana
   const curSig: TimeSig = cur.sig ?? sigAt(map, cur.startSec);
   const oneSig = sections.every(x => (x.sig ?? '4/4') === (sections[0].sig ?? '4/4'));
   const setSig = (sg: TimeSig) => {
+    // Into 6/8 or 12/8 from simple time with a fast tempo: that tempo is
+    // counting eighths, and a 6/8 beat is three of them.
+    const toCompound = subdivOf(sg) > 1 && subdivOf(curSig) === 1 && cur.bpm >= 110;
+    const conv = (x: TempoSection): TempoSection => (toCompound
+      ? { ...x, bpm: clampBpm(x.bpm / 3), ...(x.bpmEnd !== undefined ? { bpmEnd: clampBpm(x.bpmEnd / 3) } : {}) }
+      : x);
     // One signature for the whole song (the usual case): change it everywhere.
-    if (oneSig) commit(sections.map((x, i) => ({ ...x, sig: sg, ...(i === 0 ? { downbeat: (x.downbeat ?? 0) % beatsPerBar(sg) } : {}) })));
-    else setSection({ sig: sg });
+    if (oneSig) commit(sections.map((x, i) => ({ ...conv(x), sig: sg, ...(i === 0 ? { downbeat: (x.downbeat ?? 0) % beatsPerBar(sg) } : {}) })));
+    else commit(sections.map((x, i) => (i === idx ? { ...conv(x), sig: sg } : x)));
+    if (toCompound) setTapNote(`6/8 counts dotted quarters: ${fmtBpm(cur.bpm)} eighths → ${fmtBpm(cur.bpm / 3)} BPM`);
   };
   const shiftBar = (d: number) => {
     const per = beatsPerBar(curSig);
@@ -240,6 +260,11 @@ export function TempoPanel({ durSec, detected, value, onChange, playheadSec, ana
   const pct = ((cur.bpm - 60) / (180 - 60)) * 100;
   const heard = detected ? mainBpm(detected, durSec) : null;
   const changes = (detected?.sections.length ?? 0) > 1;
+  const dSig = detected?.sections[0]?.sig;
+  const heardSig = dSig && dSig !== '4/4' ? ` in ${dSig}` : '';
+  const yourMain = value ? mainBpm(value, durSec) : null;
+  const differs = !!value && heard !== null && yourMain !== null
+    && (Math.abs(yourMain - heard) > heard * 0.03 || (value.sections[0]?.sig ?? '4/4') !== (dSig ?? '4/4'));
   const end = sections[idx + 1]?.startSec ?? durSec;
   return (
     <div className="tt-panel">
@@ -369,9 +394,9 @@ export function TempoPanel({ durSec, detected, value, onChange, playheadSec, ana
       <div className="tt-status">
         <span className={`tt-dot ${value ? 'yours' : detected ? 'heard' : ''}`} />
         {value
-          ? <>Your tempo{heard ? <> · Runway heard <strong>{fmtBpm(heard)} BPM</strong>{changes ? ' with tempo changes' : ''}</> : null}.</>
+          ? <>Your tempo{heard ? <> · Runway heard <strong>{fmtBpm(heard)} BPM{heardSig}</strong>{changes ? ' with tempo changes' : ''}{differs ? <> (press <strong>Reset</strong> to use it)</> : null}</> : null}.</>
           : detected
-            ? <>Runway heard <strong>{fmtBpm(heard ?? cur.bpm)} BPM</strong>{changes ? `, with ${detected.sections.length - 1} tempo change${detected.sections.length === 2 ? '' : 's'}` : ''}{(detected.confidence ?? 1) < 0.35 ? ' (the beat isn’t very clear)' : ''}.</>
+            ? <>Runway heard <strong>{fmtBpm(heard ?? cur.bpm)} BPM{heardSig}</strong>{changes ? `, with ${detected.sections.length - 1} tempo change${detected.sections.length === 2 ? '' : 's'}` : ''}{(detected.confidence ?? 1) < 0.35 ? ' (the beat isn’t very clear)' : ''}.</>
             : null}
         {' '}± and arrows step by 0.1 (Shift: 1). ◀ Beats ▶ slides the bars to line up with the hits.
         {tapNote && <span className="tt-note"> {tapNote}</span>}

@@ -865,6 +865,8 @@ export interface AppConfig {
     /** Editor: a click on every beat while previewing (default off), and its volume 0…1. */
     clickOn?: boolean;
     clickVolume?: number;
+    /** Editor beat lines brightness, 0.05…1 (default 0.3). */
+    beatLines?: number;
   };
   // Engine
   sampleRate: number;
