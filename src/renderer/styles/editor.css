@@ -562,3 +562,14 @@
 .pp-actions .tt-push { margin-left: auto; }
 .tt-toolrow { display: flex; align-items: center; margin: 2px 0 8px; }
 .tt-toolrow .tt-toggles { flex-wrap: wrap; row-gap: 8px; }
+
+/* BPM box: number and unit centred, same height as the buttons beside it. */
+.tt-ctrl .tt-bpm-box { height: 36px; align-items: center; gap: 4px; padding: 0 10px 0 12px; }
+.tt-ctrl .tt-bpm-box input { width: 56px; height: 34px; line-height: 34px; padding: 0; font: 800 20px var(--font-display); text-align: right; }
+.tt-ctrl .tt-bpm-box span { font: 700 11px var(--font-ui); letter-spacing: 0.06em; color: var(--text-dim); }
+.tt-ctrl .tt-btn { height: 36px; }
+.tt-main .tt-duo { box-sizing: border-box; height: 36px; padding: 2px; }
+.tt-main .tt-duo .tt-btn { height: 30px; }
+.tt-main .tt-select { box-sizing: border-box; height: 36px; line-height: 34px; padding-top: 0; padding-bottom: 0; font-size: 14px; }
+.tt-main .tt-btn, .tt-main .tt-bpm-box { box-sizing: border-box; }
+.tt-main .tt-group .tt-label { line-height: 14px; }
