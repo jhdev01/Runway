@@ -10,8 +10,8 @@ import { NoteMapStrip, ZeroCountdown } from './KeyAnalysis';
 import { InfoTip } from './InfoTip';
 import { EditSuggestions, SuggestionMarkers } from './EditSuggestions';
 import { addApplied, stillApplied, suggestEdits, type EditSuggestion } from '../lib/landLearning';
-import { BeatOverlay, BeatToggles, TempoPanel, bpmLabelOf, useBeats, useMetronome, useMtTempo, useSnap, useTempoPrefs } from './TempoTools';
-import { mtHint } from '@shared/tempo';
+import { BeatAligner, BeatOverlay, BeatToggles, TempoPanel, bpmLabelOf, useBeats, useMetronome, useMtTempo, useSnap, useTempoPrefs } from './TempoTools';
+import { mtHint, type TempoMap } from '@shared/tempo';
 
 const HEIGHT = 150;
 const ZOOM_MAX_X = 64;
@@ -113,7 +113,9 @@ export function SpotifyWaveformView({ track, edit, onChange, full = false, showN
   // saved with the song's edits, and handed to the detector as a hint.
   useMtTempo(edit.mtTempo, full && track.title ? { artist: track.artist, title: track.title, durSec: dur } : null,
     mt => onChange({ ...editRef.current, mtTempo: mt }));
-  const tempoMap = edit.tempoMap ?? heardTempo;
+  // While dragging the beat lines into place, they follow the drag.
+  const [alignPreview, setAlignPreview] = useState<TempoMap | null>(null);
+  const tempoMap = alignPreview ?? edit.tempoMap ?? heardTempo;
   const { beats, nums, subs } = useBeats(tempoMap, dur);
   const snapLand = useSnap(beats, nums);
   // What the suggested 0:00 lands on: bars or beats, per the Snap setting.
@@ -476,6 +478,11 @@ export function SpotifyWaveformView({ track, edit, onChange, full = false, showN
       >
         <canvas ref={canvasRef} style={{ width: '100%', height: '100%', display: 'block' }} />
         <BeatOverlay map={tempoMap} beats={beats} secToPct={secToPct} show={tprefs.showBeats} />
+        <BeatAligner
+          map={tempoMap} durSec={dur} pxToSec={pxToSec} secToPct={secToPct}
+          onPreview={setAlignPreview}
+          onCommit={m => onChange({ ...editRef.current, tempoMap: m })}
+        />
         <DragHandle
           side="left"
           pct={secToPct(d.start)}

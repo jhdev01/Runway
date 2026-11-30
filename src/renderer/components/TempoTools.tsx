@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useAppStore } from '../state/store';
 import { formatDuration } from '../lib/format';
 import {
@@ -412,6 +412,7 @@ export function TempoPanel({ durSec, detected, value, onChange, playheadSec, ana
               <span className="tt-duo-lbl">Bar 1</span>
               <button type="button" className="tt-btn" onClick={() => shiftBar(1)} aria-label="Bar 1 later">▶</button>
             </div>
+            <AlignButton />
           </div>
         </div>
 
@@ -473,7 +474,7 @@ export function TempoPanel({ durSec, detected, value, onChange, playheadSec, ana
       <div className="tt-status">
         <span className={`tt-dot ${value ? 'yours' : detected ? 'heard' : ''}`} />
         {value
-          ? <>Your tempo{heard ? <> · Runway heard {fmtBpm(heard)}{heardSig}{differs ? ' (Reset to use it)' : ''}</> : null}</>
+          ? <>Your tempo (Runway won’t change it){heard ? <> · Runway heard {fmtBpm(heard)}{heardSig}{differs ? ' (Reset to use it)' : ''}</> : null}</>
           : detected
             ? <>Runway heard {fmtBpm(heard ?? cur.bpm)} BPM{heardSig}{changes ? ` · ${detected.sections.length - 1} tempo change${detected.sections.length === 2 ? '' : 's'}` : ''}{(detected.confidence ?? 1) < 0.35 ? ' · the beat isn’t very clear' : ''}</>
             : null}
@@ -641,5 +642,113 @@ export function KeyPanelButton({ keyLabel, colors, open, onToggle }: {
         : <span className="key-fold-chip none">Set</span>}
       <span className="key-fold-caret" aria-hidden>{open ? '▸' : '◂'}</span>
     </button>
+  );
+}
+
+// ── Drag to line up ────────────────────────────────────────────────────────
+// Grab a beat line near the start and drag it onto its hit (the whole grid
+// slides); then grab one near the end and drag it onto its hit: the grid
+// stretches between the two, which sets the tempo exactly.
+let alignOn = false;
+const alignSubs = new Set<() => void>();
+export function setAlignMode(on: boolean) { alignOn = on; alignSubs.forEach(f => f()); }
+export function useAlignMode(): boolean {
+  return useSyncExternalStore(cb => { alignSubs.add(cb); return () => { alignSubs.delete(cb); }; }, () => alignOn);
+}
+
+function AlignButton() {
+  const on = useAlignMode();
+  return (
+    <button
+      type="button" className={`tt-btn tt-align-btn ${on ? 'on' : ''}`} onClick={() => setAlignMode(!on)}
+      title="Drag the beat lines onto the hits: first one near the start, then one near the end (that sets the tempo). Esc to finish."
+    >{on ? 'Done' : 'Drag to line up'}</button>
+  );
+}
+
+export function BeatAligner({ map, durSec, pxToSec, secToPct, onPreview, onCommit }: {
+  map: TempoMap | null;
+  durSec: number;
+  pxToSec: (px: number, width: number) => number;
+  secToPct: (sec: number) => number;
+  onPreview: (m: TempoMap | null) => void;
+  onCommit: (m: TempoMap) => void;
+}) {
+  const on = useAlignMode();
+  const ref = useRef<HTMLDivElement>(null);
+  const [anchor, setAnchor] = useState<number | null>(null);
+  const [hint, setHint] = useState<string | null>(null);
+  useEffect(() => { if (!on) { setAnchor(null); setHint(null); onPreview(null); } }, [on]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!on) return;
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') setAlignMode(false); };
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, [on]);
+  if (!on || !map) return null;
+
+  const onDown = (e: React.PointerEvent) => {
+    const el = ref.current;
+    if (!el || e.button !== 0) return;
+    e.preventDefault(); e.stopPropagation();
+    const rect = el.getBoundingClientRect();
+    const secOf = (clientX: number) => pxToSec(clientX - rect.left, rect.width);
+    const t0 = secOf(e.clientX);
+    const beats = beatsFromMap(map, durSec);
+    if (beats.length < 2) return;
+    let i = 0;
+    for (let k = 1; k < beats.length; k++) if (Math.abs(beats[k] - t0) < Math.abs(beats[i] - t0)) i = k;
+    // Must grab near a line (14 px).
+    const pxPerSec = rect.width / Math.max(1e-6, pxToSec(rect.width, rect.width) - pxToSec(0, rect.width));
+    if (Math.abs(beats[i] - t0) * pxPerSec > 14) { setHint('Grab a beat line (click right on one) and drag it onto a hit.'); return; }
+    const b = beats[i];
+    const secs = map.sections.slice().sort((a, c) => a.startSec - c.startSec);
+    const si = Math.max(0, secs.findIndex((s, k) => s.startSec <= b + 0.01 && (secs[k + 1]?.startSec ?? Infinity) > b + 0.01));
+    const s = secs[si];
+    const period = 60 / s.bpm;
+    const stretch = anchor !== null && s.bpmEnd === undefined && Math.abs(b - anchor) >= period * 4;
+    const nBetween = stretch ? Math.round((b - anchor!) / period) : 0;
+    const mFromStart = stretch ? Math.round((anchor! - s.startSec) / period) : 0;
+    let latest: TempoMap | null = null;
+    const build = (tNow: number): TempoMap | null => {
+      const next = secs.map(x => ({ ...x }));
+      if (!stretch) {
+        next[si].startSec = Math.round((s.startSec + (tNow - t0)) * 1000) / 1000;
+      } else {
+        const p = (tNow - anchor!) / nBetween;
+        const bpm = 60 / p;
+        if (!(bpm >= BPM_MIN && bpm <= BPM_MAX)) return null;
+        next[si].bpm = Math.round(bpm * 100) / 100;
+        next[si].startSec = Math.round((anchor! - mFromStart * p) * 1000) / 1000;
+      }
+      return { sections: next };
+    };
+    const move = (ev: PointerEvent) => { const m = build(secOf(ev.clientX)); if (m) { latest = m; onPreview(m); } };
+    const up = (ev: PointerEvent) => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      const m = build(secOf(ev.clientX)) ?? latest;
+      if (!m) { onPreview(null); return; }
+      onCommit(m);
+      onPreview(null);
+      if (!stretch) {
+        setAnchor(b + (secOf(ev.clientX) - t0));
+        setHint('Now grab a beat line near the end and drag it onto its hit: that sets the tempo.');
+      } else {
+        setHint(`Tempo set: ${fmtBpm(m.sections[si].bpm)} BPM. Drag again to fine-tune, or press Done.`);
+      }
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
+
+  return (
+    <div ref={ref} className="tt-align" onPointerDown={onDown}>
+      {anchor !== null && (() => {
+        const pct = secToPct(anchor);
+        return pct >= -1 && pct <= 101 ? <div className="tt-align-anchor" style={{ left: `${pct}%` }}><span>pinned</span></div> : null;
+      })()}
+      <div className="tt-align-hint">{hint ?? 'Drag a beat line near the start onto its hit.'}</div>
+    </div>
   );
 }

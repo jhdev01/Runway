@@ -579,3 +579,10 @@
 .tt-mt-use:hover { background: rgba(0, 122, 209, 0.3); }
 .tt-mt-link { color: inherit; text-decoration: underline; text-decoration-color: rgba(255, 255, 255, 0.3); text-underline-offset: 2px; }
 .tt-mt-link:hover { text-decoration-color: currentColor; }
+
+/* Drag to line up */
+.tt-align { position: absolute; inset: 0; z-index: 6; cursor: ew-resize; background: rgba(0, 122, 209, 0.06); outline: 2px dashed rgba(124, 196, 255, 0.5); outline-offset: -2px; touch-action: none; }
+.tt-align-hint { position: absolute; left: 50%; top: 8px; transform: translateX(-50%); padding: 6px 12px; border-radius: 8px; background: rgba(10, 14, 20, 0.9); border: 1px solid #2f6fb0; color: #cfe7ff; font: 600 13px var(--font-ui); white-space: nowrap; pointer-events: none; }
+.tt-align-anchor { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #fbbf24; pointer-events: none; }
+.tt-align-anchor span { position: absolute; bottom: 4px; left: 4px; font: 700 10px var(--font-ui); color: #fbbf24; text-transform: uppercase; letter-spacing: 0.06em; }
+.tt-align-btn.on { background: #007ad1; border-color: #007ad1; color: #fff; }

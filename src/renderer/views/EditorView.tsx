@@ -13,7 +13,7 @@ import type { KeyDetectResult } from '@shared/keyDetect';
 import { InfoTip } from '../components/InfoTip';
 import { EditSuggestions, SuggestionMarkers } from '../components/EditSuggestions';
 import { addApplied, bufferBeats, bufferEnvelope, bufferTempo, removeTrackSuggestions, stillApplied, suggestEdits, type EditSuggestion } from '../lib/landLearning';
-import { BeatOverlay, BeatToggles, KeyPanelButton, TempoPanel, bpmLabelOf, useBeats, useKeyPanel, useMetronome, useMtTempo, useSnap, useTempoPrefs } from '../components/TempoTools';
+import { BeatAligner, BeatOverlay, BeatToggles, KeyPanelButton, TempoPanel, bpmLabelOf, useBeats, useKeyPanel, useMetronome, useMtTempo, useSnap, useTempoPrefs } from '../components/TempoTools';
 import { keyColor as keyColorFold, displayKey as displayKeyFold } from '@shared/music';
 import { mainBpm, mtHint, type TempoMap } from '@shared/tempo';
 
@@ -178,7 +178,9 @@ export function EditorView() {
   const mtTrack = useAppStore(s => (trackId ? s.config.tracks.find(t => t.id === trackId) : undefined));
   useMtTempo(mtTrack?.mtTempo, buffer && mtTrack?.title ? { artist: mtTrack.artist ?? '', title: mtTrack.title, durSec: buffer.duration } : null,
     mt => { if (trackId) updateTrack(trackId, { mtTempo: mt }); });
-  const tempoMap = yourTempo ?? heardTempo;
+  // While dragging the beat lines into place, they follow the drag.
+  const [alignPreview, setAlignPreview] = useState<TempoMap | null>(null);
+  const tempoMap = alignPreview ?? yourTempo ?? heardTempo;
   const { beats, nums, subs } = useBeats(tempoMap, buffer?.duration ?? 0);
   const snapLand = useSnap(beats, nums);
   // What the suggested 0:00 lands on: bars or beats, per the Snap setting.
@@ -762,6 +764,13 @@ export function EditorView() {
         >
           <canvas ref={canvasRef} style={{ width: '100%', height: '100%', display: 'block' }} />
           {buffer && <BeatOverlay map={tempoMap} beats={beats} secToPct={secToPct} show={tprefs.showBeats} />}
+          {buffer && (
+            <BeatAligner
+              map={tempoMap} durSec={buffer.duration} pxToSec={pxToSec} secToPct={secToPct}
+              onPreview={setAlignPreview}
+              onCommit={m => { if (trackId) { const b = mainBpm(m, buffer.duration); updateTrack(trackId, { tempoMap: m, ...(b ? { bpm: b } : {}) }); } }}
+            />
+          )}
           {!buffer && (
             <div className="editor-empty">
               {selectedTrack ? (loading ? 'Loading…' : 'No waveform') : 'Select a track to begin'}
