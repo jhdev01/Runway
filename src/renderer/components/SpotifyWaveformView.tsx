@@ -106,7 +106,7 @@ export function SpotifyWaveformView({ track, edit, onChange, full = false, showN
     ?? (wave?.beats && wave.beats.beats.length > 1 ? { sections: [{ startSec: wave.beats.beats[0], bpm: wave.beats.bpm }], confidence: wave.beats.confidence } : null),
   [wave?.tempo, wave?.beats]);
   const tempoMap = edit.tempoMap ?? heardTempo;
-  const { beats, nums } = useBeats(tempoMap, dur);
+  const { beats, nums, subs } = useBeats(tempoMap, dur);
   const snapLand = (sec: number) => (tprefs.snap && beats.length ? nearestBeat(beats, sec) : sec);
 
   // Silence trims and a learned 0:00 for values not set yet (suggestions only).
@@ -204,7 +204,7 @@ export function SpotifyWaveformView({ track, edit, onChange, full = false, showN
   const phRef = useRef(ph);
   phRef.current = ph;
   useMetronome({
-    ctx: clickCtx, playing: !!ph?.playing, beats, nums, on: tprefs.clickOn, volume: tprefs.clickVolume,
+    ctx: clickCtx, playing: !!ph?.playing, beats, nums, subs, on: tprefs.clickOn, volume: tprefs.clickVolume,
     position: () => { const p = phRef.current; return p && p.playing ? p.pos + (Date.now() - p.at) / 1000 : null; },
   });
 

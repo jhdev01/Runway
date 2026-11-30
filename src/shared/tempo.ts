@@ -31,6 +31,37 @@ export interface TempoSection {
   bpm: number;
   /** Set when the tempo changes gradually across the section, to this value at its end. */
   bpmEnd?: number;
+  /**
+   * Time signature from here on (default 4/4). In 6/8 and 12/8 a beat is a
+   * dotted quarter (three eighths), so `bpm` counts dotted quarters.
+   */
+  sig?: TimeSig;
+  /**
+   * Beats from this section's start to the first "1" of a bar (0 = it
+   * starts on a 1). When unset, bar counting carries on from the section
+   * before (or starts on the section's first beat for the first section).
+   */
+  downbeat?: number;
+}
+
+export type TimeSig = '4/4' | '3/4' | '6/8' | '2/4' | '12/8' | '5/4';
+export const TIME_SIGS: TimeSig[] = ['4/4', '3/4', '6/8', '2/4', '12/8', '5/4'];
+/** Counted beats in one bar (6/8 = two dotted-quarter beats). */
+export function beatsPerBar(sig: TimeSig | undefined): number {
+  switch (sig) {
+    case '3/4': return 3;
+    case '2/4': case '6/8': return 2;
+    case '5/4': return 5;
+    default: return 4;
+  }
+}
+/** Eighth notes per beat in compound time (6/8, 12/8), else 1. */
+export const subdivOf = (sig: TimeSig | undefined) => (sig === '6/8' || sig === '12/8' ? 3 : 1);
+/** Time signature at `t`. */
+export function sigAt(map: TempoMap, t: number): TimeSig {
+  let cur: TimeSig = '4/4';
+  for (const x of sorted(map)) { if (x.startSec <= t + 1e-6) cur = x.sig ?? cur; }
+  return cur;
 }
 
 export interface TempoMap {
@@ -44,7 +75,7 @@ export interface TempoMap {
 }
 
 /** Bumped when detection changes enough that saved results should be redone. */
-export const TEMPO_ALGO = 2;
+export const TEMPO_ALGO = 3;
 
 export const BPM_MIN = 40;
 export const BPM_MAX = 220;
@@ -125,7 +156,7 @@ export function splitAt(map: TempoMap, t: number, durSec: number): TempoMap {
   // A gradual section that's split: the first part now ends at the split tempo.
   const i = out.findIndex((x, k) => x.startSec <= at && (out[k + 1]?.startSec ?? Infinity) > at);
   const inner = i >= 0 ? out[i] : undefined;
-  const newSec: TempoSection = { startSec: at, bpm, ...(inner?.bpmEnd !== undefined ? { bpmEnd: inner.bpmEnd } : {}) };
+  const newSec: TempoSection = { startSec: at, bpm, ...(inner?.bpmEnd !== undefined ? { bpmEnd: inner.bpmEnd } : {}), ...(inner?.sig ? { sig: inner.sig } : {}) };
   if (inner?.bpmEnd !== undefined) inner.bpmEnd = bpm;
   out.push(newSec);
   return { sections: out.sort((a, b) => a.startSec - b.startSec) };
@@ -163,6 +194,56 @@ function combScore(flux: Float64Array, a: number, b: number, period: number): nu
     }
   }
   return n ? s / n : 0;
+}
+
+/** Plain autocorrelation of flux[a..b) at one lag (frames), per frame. */
+function lagScore(flux: Float64Array, a: number, b: number, lag: number): number {
+  const l0 = Math.floor(lag), fr = lag - l0;
+  let s = 0, n = 0;
+  for (let i = a; i + l0 + 1 < b; i++, n++) s += flux[i] * (flux[i + l0] * (1 - fr) + flux[i + l0 + 1] * fr);
+  return n ? s / n : 0;
+}
+/** Best of a lag ±2 % (tempo isn't exact). */
+const lagPeak = (flux: Float64Array, a: number, b: number, lag: number) => {
+  let m = 0;
+  for (let f = 0.98; f <= 1.0201; f += 0.005) m = Math.max(m, lagScore(flux, a, b, lag * f));
+  return m;
+};
+
+/**
+ * Meter from the whole onset curve, given the main beat `g` (BPM) the
+ * tempo search found. Finds the eighth-note pulse, then whether eighths
+ * group in threes (6/8, 12/8) or twos; and in simple time, whether beats
+ * group in threes (3/4). A 6/8 song often reads as 1½ or 2 eighths per
+ * "beat" (Hope Is Alive came out 80.7 / 107.8); this puts it back on the
+ * dotted quarter.
+ */
+function detectMeter(flux: Float64Array, low: Float64Array, hopSec: number, g: number): { beatBpm: number; sig: TimeSig } {
+  const nF = flux.length;
+  // Mean taken out, so a lag that lines hits up stands out from one that doesn't.
+  const centre = (a: Float64Array) => { const m = a.reduce((x, y) => x + y, 0) / (a.length || 1); return a.map(v => v - m); };
+  const fC = centre(flux), lC = centre(low);
+  const L = (a: Float64Array, bpm: number) => lagPeak(a, 0, nF, 60 / bpm / hopSec);
+  // The eighth pulse: the FASTEST of the usual relations to the main beat
+  // that still repeats strongly (a pulse also repeats at 2× its spacing,
+  // so "strongest" alone would pick a slower one).
+  const cands = [3 * g, 2 * g, 1.5 * g].filter(e => e >= 100 && e <= 420).map(e => ({ e, v: L(fC, e) }));
+  const top = Math.max(0, ...cands.map(c => c.v));
+  const e = top > 0 ? cands.find(c => c.v >= top * 0.8)!.e : 0;
+  // Grouping is judged on both the whole sound and the low end (kick, bass).
+  const grp = (bpm: number) => L(fC, bpm) + 2 * L(lC, bpm);
+  if (e > 0) {
+    // Three eighths (dotted quarter) against two (quarter).
+    const three = grp(e / 3) + 0.5 * grp(e / 6);
+    const two = grp(e / 2) + 0.5 * grp(e / 4);
+    const beat = e / 3;
+    if (three > two * 1.1 && beat >= 40 && beat <= 110) {
+      // Two dotted-quarter beats per bar unless four group clearly better.
+      return { beatBpm: beat, sig: grp(beat / 4) > grp(beat / 2) * 1.15 ? '12/8' : '6/8' };
+    }
+  }
+  // Simple time: 3/4 or 4/4 is decided once the beats are placed (markBars).
+  return { beatBpm: g, sig: '4/4' };
 }
 
 /** Best tempo in [lo, hi] over flux[a..b), with a parabolic refinement. */
@@ -243,7 +324,8 @@ export function analyzeTempoMap(samples: Float32Array, rate: number, offsetSec =
     if (!main || sc > main.score) main = { bpm, score: sc };
   }
   if (!main || !(main.score > 0)) return null;
-  const g = main.bpm;
+  const meter = detectMeter(flux, oc.low, hopSec, main.bpm);
+  const g = meter.beatBpm;
 
   // 3. Local tempo in 8 s windows every 2 s.
   const win = Math.round(8 / hopSec), hopW = Math.round(2 / hopSec);
@@ -263,7 +345,9 @@ export function analyzeTempoMap(samples: Float32Array, rate: number, offsetSec =
   }
   if (wins.length === 0) {
     const start = bestPhase(place, hopSec, 0, nF, g);
-    return { sections: [{ startSec: round3(toSec(Math.max(0, start))), bpm: round1(g) }], confidence: 0.2, heardSec: Math.round(nF * hopSec), v: TEMPO_ALGO };
+    const one: TempoSection[] = [{ startSec: round3(toSec(Math.max(0, start))), bpm: round1(g) }];
+    markBars(one, meter.sig, oc.low, flux, hopSec, toSec);
+    return { sections: one, confidence: 0.2, heardSec: Math.round(nF * hopSec), v: TEMPO_ALGO };
   }
   // Light smoothing: median of 3.
   const sm = wins.map((w, i) => ({ ...w, bpm: median([wins[i - 1]?.bpm ?? w.bpm, w.bpm, wins[i + 1]?.bpm ?? w.bpm]) }));
@@ -412,6 +496,7 @@ export function analyzeTempoMap(samples: Float32Array, rate: number, offsetSec =
   }
   // A first beat that lands before the audio we heard starts is pulled forward.
   if (sections[0] && sections[0].startSec < offsetSec) sections[0].startSec = round3(sections[0].startSec + 60 / sections[0].bpm);
+  markBars(sections, meter.sig, oc.low, flux, hopSec, toSec);
 
   const sharpAvg = sm.reduce((a, w) => a + w.sharp, 0) / sm.length;
   return {
@@ -420,6 +505,40 @@ export function analyzeTempoMap(samples: Float32Array, rate: number, offsetSec =
     heardSec: Math.round(nF * hopSec),
     v: TEMPO_ALGO,
   };
+}
+
+/**
+ * Sets the time signature on every section and puts bar 1 on the beat
+ * where the low end (kick / bass) hits hardest in the bar's pattern.
+ */
+function markBars(sections: TempoSection[], sig: TimeSig, low: Float64Array, flux: Float64Array, hopSec: number, toSec: (f: number) => number): void {
+  if (sections.length === 0) return;
+  const t0 = toSec(0);
+  const beats = beatsFromMap({ sections }, toSec(low.length));
+  const firstIdx = Math.max(0, beats.findIndex(b => b >= sections[0].startSec - 0.01));
+  // How hard each beat hits: the low end (kick, bass) counts most.
+  const near = (a: Float64Array, f: number) => Math.max(a[f - 1] ?? 0, a[f] ?? 0, a[f + 1] ?? 0);
+  const mx = (a: Float64Array) => a.reduce((x, y) => Math.max(x, y), 0) || 1;
+  const lM = mx(low), fM = mx(flux);
+  const acc = beats.map(b => { const f = Math.round((b - t0) / hopSec); return near(low, f) / lM + 0.5 * near(flux, f) / fM; });
+  const mean = acc.reduce((a, b) => a + b, 0) / (acc.length || 1);
+  // For a bar of `per` beats: the strongest position and how much it stands out.
+  const pattern = (per: number) => {
+    const sum = new Array(per).fill(0), cnt = new Array(per).fill(0);
+    acc.forEach((v, idx) => { const i = (((idx - firstIdx) % per) + per) % per; sum[i] += v; cnt[i]++; });
+    const avg = sum.map((v, i) => v / (cnt[i] || 1));
+    let best = 0;
+    for (let i = 1; i < per; i++) if (avg[i] > avg[best] * 1.15) best = i;
+    return { best, lift: avg[best] - mean };
+  };
+  if (sig === '4/4' && beats.length >= 24) {
+    // Beats in threes stand out clearly more than in twos / fours: 3/4.
+    const p3 = pattern(3), p4 = pattern(4), p2 = pattern(2);
+    if (p3.lift > 0.05 * mean && p3.lift > 1.3 * Math.max(p4.lift, p2.lift, 0)) sig = '3/4';
+  }
+  for (const x of sections) x.sig = sig;
+  const per = beatsPerBar(sig);
+  if (per >= 2) sections[0].downbeat = pattern(per).best;
 }
 
 /**

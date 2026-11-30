@@ -171,7 +171,7 @@ export function EditorView() {
   }, [buffer, trackId]); // eslint-disable-line react-hooks/exhaustive-deps
   const yourTempo = allTracksForTempo(trackId);
   const tempoMap = yourTempo ?? heardTempo;
-  const { beats, nums } = useBeats(tempoMap, buffer?.duration ?? 0);
+  const { beats, nums, subs } = useBeats(tempoMap, buffer?.duration ?? 0);
   const snapLand = (sec: number) => (tprefs.snap && beats.length ? nearestBeat(beats, sec) : sec);
 
   const suggestion = useMemo(() => {
@@ -193,7 +193,7 @@ export function EditorView() {
   const [playheadSec, setPlayheadSec] = useState<number>(0);
   useMetronome({
     ctx: previewing ? audio.getContextForEditor() : null,
-    playing: previewing, beats, nums, on: tprefs.clickOn, volume: tprefs.clickVolume,
+    playing: previewing, beats, nums, subs, on: tprefs.clickOn, volume: tprefs.clickVolume,
     position: () => previewStartBufferOffsetRef.current + (audio.getContextForEditor().currentTime - previewStartCtxTimeRef.current),
   });
 

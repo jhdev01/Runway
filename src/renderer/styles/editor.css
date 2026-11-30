@@ -502,8 +502,16 @@
 .editor-wave-card { height: auto; min-height: clamp(340px, 50vh, 480px); }
 .editor-wave-card .editor-canvas-frame { min-height: 170px; }
 /* Beat bars must show over a bright waveform: light line with a dark edge. */
-.tt-beat { background: rgba(255, 255, 255, 0.32); box-shadow: 1px 0 0 rgba(0, 0, 0, 0.35); }
-.tt-beat.down { background: rgba(255, 255, 255, 0.85); box-shadow: 1px 0 0 rgba(0, 0, 0, 0.45); }
+.tt-beat { width: 1px; background: rgba(255, 255, 255, 0.2); box-shadow: none; }
+.tt-beat.down { width: 1px; background: rgba(255, 255, 255, 0.5); box-shadow: none; }
 .tt-beat span { color: #e6e9ee; text-shadow: 0 1px 2px #000; }
 /* Fixed waveform height now that the card's height follows its content. */
 .editor-wave-card .editor-canvas-frame { flex: none !important; height: clamp(170px, 28vh, 280px) !important; min-height: 0 !important; }
+
+/* Time signature row */
+.tt-sig-row { gap: 14px; }
+.tt-seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: 10px; background: var(--bg); border: 1px solid var(--border); }
+.tt-seg-btn { min-width: 48px; height: 32px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: var(--text-dim); font: 600 14px var(--font-ui); cursor: pointer; }
+.tt-seg-btn:hover { color: var(--text); background: rgba(255, 255, 255, 0.05); }
+.tt-seg-btn.on { background: var(--accent, #1f8fff); color: #fff; }
+.tt-bar-shift { display: inline-flex; gap: 6px; }

@@ -2,8 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useAppStore } from '../state/store';
 import { formatDuration } from '../lib/format';
 import {
-  BPM_MAX, BPM_MIN, beatsFromMap, bpmAt, clampBpm, mainBpm, scaleMap, splitAt, tapTempo,
-  type TempoMap, type TempoSection,
+  BPM_MAX, BPM_MIN, TIME_SIGS, beatsFromMap, beatsPerBar, bpmAt, clampBpm, mainBpm, scaleMap, sigAt, splitAt, subdivOf, tapTempo,
+  type TempoMap, type TempoSection, type TimeSig,
 } from '@shared/tempo';
 
 /**
@@ -75,16 +75,32 @@ export function BeatToggles({ bpmLabel }: { bpmLabel: string | null }) {
 }
 
 // ── Beat bars over the waveform ─────────────────────────────────────────────
-/** Index of each beat within its bar (0 = downbeat), counted from each section's start. */
+/**
+ * Index of each beat within its bar (0 = the "1"). Bars run on across
+ * tempo changes; they start again where the time signature changes or a
+ * section says where its "1" is (`downbeat`).
+ */
 export function beatNumbers(map: TempoMap, beats: number[]): number[] {
-  const starts = map.sections.map(s => s.startSec).sort((a, b) => a - b);
-  let si = 0, count = 0;
-  // Beats before the first section's start count backwards from it.
-  const firstIdx = beats.findIndex(b => b >= starts[0] - 0.01);
+  const secs = map.sections.slice().sort((a, b) => a.startSec - b.startSec);
+  if (secs.length === 0) return beats.map(() => 0);
+  let si = 0;
+  let per = beatsPerBar(secs[0].sig);
+  // Beats counted from the current bar origin (the beat index that is a "1").
+  const firstIdx = Math.max(0, beats.findIndex(b => b >= secs[0].startSec - 0.01));
+  let origin = firstIdx + (secs[0].downbeat ?? 0);
+  let sig = secs[0].sig;
   return beats.map((b, i) => {
-    if (i < firstIdx) return ((((i - firstIdx) % 4) + 4) % 4);
-    while (si + 1 < starts.length && b >= starts[si + 1] - 0.01) { si++; count = 0; }
-    return count++ % 4;
+    while (si + 1 < secs.length && b >= secs[si + 1].startSec - 0.01) {
+      si++;
+      const s = secs[si];
+      const newSig = s.sig ?? sig;
+      if (newSig !== sig || s.downbeat !== undefined) {
+        origin = i + (s.downbeat ?? 0);
+        per = beatsPerBar(newSig);
+      }
+      sig = newSig;
+    }
+    return (((i - origin) % per) + per) % per;
   });
 }
 
@@ -108,7 +124,7 @@ export function BeatOverlay({ map, beats, secToPct, show }: {
   // How far apart beats are on screen: too close and only bar lines show; closer still, nothing.
   const px = ((secToPct(beats[Math.min(beats.length - 1, 10)]) - secToPct(beats[0])) / Math.min(beats.length - 1, 10)) * w / 100;
   const everyBeat = px >= 7;
-  const bars = px * 4 >= 9;
+  const bars = px * beatsPerBar(map.sections[0]?.sig) >= 9;
   const lines: React.ReactNode[] = [];
   let bar = 0;
   for (let i = 0; i < beats.length; i++) {
@@ -119,7 +135,7 @@ export function BeatOverlay({ map, beats, secToPct, show }: {
     if (pct < -1 || pct > 101) continue;
     lines.push(
       <div key={i} className={`tt-beat ${down ? 'down' : ''}`} style={{ left: `${pct}%` }}>
-        {down && everyBeat && px * 4 >= 34 && <span>{bar}</span>}
+        {down && everyBeat && px * beatsPerBar(map.sections[0]?.sig) >= 34 && <span>{bar}</span>}
       </div>,
     );
   }
@@ -146,8 +162,9 @@ export function BeatOverlay({ map, beats, secToPct, show }: {
 export const fmtBpm = (v: number) => (Math.round(v * 10) / 10).toFixed(1).replace(/\.0$/, '');
 
 const sectionLabel = (s: TempoSection) =>
-  s.bpmEnd === undefined ? `${fmtBpm(s.bpm)} BPM · steady`
-  : `${fmtBpm(s.bpm)} → ${fmtBpm(s.bpmEnd)} · ${s.bpmEnd < s.bpm ? 'slows down' : 'speeds up'}`;
+  (s.bpmEnd === undefined ? `${fmtBpm(s.bpm)} BPM · steady`
+  : `${fmtBpm(s.bpm)} → ${fmtBpm(s.bpmEnd)} · ${s.bpmEnd < s.bpm ? 'slows down' : 'speeds up'}`)
+  + (s.sig && s.sig !== '4/4' ? ` · ${s.sig}` : '');
 
 export function TempoPanel({ durSec, detected, value, onChange, playheadSec, analyzing }: {
   durSec: number;
@@ -202,6 +219,23 @@ export function TempoPanel({ durSec, detected, value, onChange, playheadSec, ana
     );
   }
   const period = 60 / cur.bpm;
+  const curSig: TimeSig = cur.sig ?? sigAt(map, cur.startSec);
+  const oneSig = sections.every(x => (x.sig ?? '4/4') === (sections[0].sig ?? '4/4'));
+  const setSig = (sg: TimeSig) => {
+    // One signature for the whole song (the usual case): change it everywhere.
+    if (oneSig) commit(sections.map((x, i) => ({ ...x, sig: sg, ...(i === 0 ? { downbeat: (x.downbeat ?? 0) % beatsPerBar(sg) } : {}) })));
+    else setSection({ sig: sg });
+  };
+  const shiftBar = (d: number) => {
+    const per = beatsPerBar(curSig);
+    const beats = beatsFromMap(map, durSec);
+    const nums = beatNumbers(map, beats);
+    const k = beats.findIndex(b => b >= cur.startSec - 0.01);
+    if (k < 0) return;
+    // Beats from this section's start to its first "1", moved by one.
+    const now = (per - nums[k]) % per;
+    setSection({ downbeat: (((now + d) % per) + per) % per });
+  };
   const shown = draft ?? fmtBpm(cur.bpm);
   const pct = ((cur.bpm - 60) / (180 - 60)) * 100;
   const heard = detected ? mainBpm(detected, durSec) : null;
@@ -251,6 +285,27 @@ export function TempoPanel({ durSec, detected, value, onChange, playheadSec, ana
           <button type="button" className="tt-btn" onClick={e => nudge(e.shiftKey ? period / 4 : 0.02)} title="Slide the beats later (Shift: a quarter beat)">Beats ▶</button>
           <button type="button" className="tt-btn" disabled={!value} onClick={() => { onChange(undefined); setSel(0); }} title="Back to what Runway heard">Reset</button>
         </div>
+      </div>
+
+      <div className="tt-row tt-sig-row">
+        <span className="tt-label">Time signature{sections.length > 1 && !oneSig ? ` · ${formatDuration(cur.startSec)}–${formatDuration(end)}` : ''}</span>
+        <div className="tt-seg" role="radiogroup" aria-label="Time signature">
+          {TIME_SIGS.map(sg => (
+            <button
+              key={sg} type="button" role="radio" aria-checked={curSig === sg}
+              className={`tt-seg-btn ${curSig === sg ? 'on' : ''}`}
+              onClick={() => setSig(sg)}
+              title={sg === '6/8' || sg === '12/8' ? `${sg}: a beat is a dotted quarter (three eighths); the BPM counts those beats` : `${sg}: ${beatsPerBar(sg)} beats to a bar`}
+            >{sg}</button>
+          ))}
+        </div>
+        <div className="tt-bar-shift">
+          <button type="button" className="tt-btn" onClick={() => shiftBar(-1)} title="Move beat 1 of the bar one beat earlier">◀ Bar 1</button>
+          <button type="button" className="tt-btn" onClick={() => shiftBar(1)} title="Move beat 1 of the bar one beat later">Bar 1 ▶</button>
+        </div>
+        {subdivOf(curSig) > 1 && (
+          <span className="tt-note">One beat = three eighths · eighths at {fmtBpm(cur.bpm * 3)} BPM</span>
+        )}
       </div>
 
       {cur.bpmEnd !== undefined && (
@@ -331,23 +386,25 @@ export function TempoPanel({ durSec, detected, value, onChange, playheadSec, ana
  * song position (seconds) at a moment of the AudioContext's clock: own
  * songs know it exactly, Spotify songs estimate it from Spotify's playhead.
  */
-export function useMetronome({ ctx, playing, position, beats, nums, on, volume }: {
+export function useMetronome({ ctx, playing, position, beats, nums, subs, on, volume }: {
   ctx: AudioContext | null;
   playing: boolean;
   /** Song position (sec) now, or null when unknown. */
   position: () => number | null;
   beats: number[];
   nums: number[];
+  /** Eighths per beat (3 in 6/8 and 12/8: the eighths tick quietly in between). */
+  subs?: number[];
   on: boolean;
   volume: number;
 }) {
-  const scheduled = useRef<Map<number, AudioScheduledSourceNode>>(new Map());
+  const scheduled = useRef<Map<number, AudioScheduledSourceNode[]>>(new Map());
   const lastPos = useRef<number | null>(null);
   const posRef = useRef(position);
   posRef.current = position;
   useEffect(() => {
     const clear = () => {
-      for (const n of scheduled.current.values()) { try { n.stop(); } catch { /* already done */ } }
+      for (const ns of scheduled.current.values()) for (const n of ns) { try { n.stop(); } catch { /* already done */ } }
       scheduled.current.clear();
       lastPos.current = null;
     };
@@ -361,7 +418,7 @@ export function useMetronome({ ctx, playing, position, beats, nums, on, volume }
       if (p === null) return;
       // A jump (seek) drops the clicks already lined up.
       if (lastPos.current !== null && (p < lastPos.current - 0.05 || p > lastPos.current + 0.6)) {
-        for (const n of scheduled.current.values()) { try { n.stop(); } catch { /* done */ } }
+        for (const ns of scheduled.current.values()) for (const n of ns) { try { n.stop(); } catch { /* done */ } }
         scheduled.current.clear();
       }
       lastPos.current = p;
@@ -373,30 +430,41 @@ export function useMetronome({ ctx, playing, position, beats, nums, on, volume }
         if (scheduled.current.has(i)) continue;
         const when = now + (b - p);
         const down = nums[i] === 0;
-        const osc = ctx.createOscillator();
-        const g = ctx.createGain();
-        osc.frequency.value = down ? 1760 : 1175;
-        g.gain.setValueAtTime(0, when);
-        g.gain.linearRampToValueAtTime(down ? 1 : 0.7, when + 0.002);
-        g.gain.exponentialRampToValueAtTime(0.001, when + 0.05);
-        osc.connect(g); g.connect(out);
-        osc.start(when); osc.stop(when + 0.06);
-        scheduled.current.set(i, osc);
-        osc.onended = () => scheduled.current.delete(i);
+        const tickAt = (t: number, freq: number, level: number) => {
+          const osc = ctx.createOscillator();
+          const g = ctx.createGain();
+          osc.frequency.value = freq;
+          g.gain.setValueAtTime(0, t);
+          g.gain.linearRampToValueAtTime(level, t + 0.002);
+          g.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
+          osc.connect(g); g.connect(out);
+          osc.start(t); osc.stop(t + 0.06);
+          return osc;
+        };
+        const osc = tickAt(when, down ? 1760 : 1175, down ? 1 : 0.7);
+        const all = [osc];
+        // Compound time: the eighths in between, quietly.
+        const sub = subs?.[i] ?? 1;
+        const next = beats[i + 1];
+        if (sub > 1 && next !== undefined) {
+          for (let k = 1; k < sub; k++) all.push(tickAt(when + ((next - b) * k) / sub, 880, 0.3));
+        }
+        scheduled.current.set(i, all);
+        all[all.length - 1].onended = () => scheduled.current.delete(i);
       }
     };
     tick();
     const t = window.setInterval(tick, 25);
     return () => { window.clearInterval(t); clear(); try { out.disconnect(); } catch { /* gone */ } };
-  }, [on, playing, ctx, beats, nums, volume]);
+  }, [on, playing, ctx, beats, nums, subs, volume]);
 }
 
 /** Beats for a map over a song, memoised. */
-export function useBeats(map: TempoMap | null, durSec: number): { beats: number[]; nums: number[] } {
+export function useBeats(map: TempoMap | null, durSec: number): { beats: number[]; nums: number[]; subs: number[] } {
   return useMemo(() => {
-    if (!map || !(durSec > 0)) return { beats: [], nums: [] };
+    if (!map || !(durSec > 0)) return { beats: [], nums: [], subs: [] };
     const beats = beatsFromMap(map, durSec);
-    return { beats, nums: beatNumbers(map, beats) };
+    return { beats, nums: beatNumbers(map, beats), subs: beats.map(b => subdivOf(sigAt(map, b))) };
   }, [map, durSec]);
 }
 
@@ -407,7 +475,8 @@ export function bpmLabelOf(map: TempoMap | null, durSec: number): string | null 
   const main = mainBpm(map, durSec);
   const last = s[s.length - 1];
   const endBpm = last.bpmEnd ?? last.bpm;
-  return main === null ? null : Math.abs(endBpm - main) >= 1 ? `${fmtBpm(main)} → ${fmtBpm(endBpm)}` : fmtBpm(main);
+  const sg = s[0].sig && s[0].sig !== '4/4' ? ` · ${s[0].sig}` : '';
+  return main === null ? null : (Math.abs(endBpm - main) >= 1 ? `${fmtBpm(main)} → ${fmtBpm(endBpm)}` : fmtBpm(main)) + sg;
 }
 
 // ── Key panel fold-down ────────────────────────────────────────────────────
