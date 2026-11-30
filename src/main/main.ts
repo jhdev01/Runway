@@ -1359,6 +1359,7 @@ async function getsongbpmLookup(
     }
     interface GsbHit {
       song_title?: string;
+      title?: string;
       tempo?: string | number;
       key_of?: string;
       time_sig?: string;
@@ -1428,7 +1429,7 @@ async function getsongbpmLookup(
     // editor are better fallbacks than confidently wrong data.
     if (lowerArtist && !artistMatch) {
       const r: GetsongbpmResult = {
-        reason: `GetSongBPM: matched "${best.artist?.name ?? '?'} — ${best.song_title ?? '?'}" but artist doesn't match query "${artist}" — refused`,
+        reason: `GetSongBPM: matched "${best.artist?.name ?? '?'} — ${best.title ?? best.song_title ?? '?'}" but artist doesn't match query "${artist}" — refused`,
       };
       console.log('[getsongbpm]', r.reason);
       getsongbpmCache.set(cacheKey, r);
@@ -1446,7 +1447,7 @@ async function getsongbpmLookup(
     if (best.time_sig && /^\d{1,2}\/\d{1,2}$/.test(best.time_sig.trim())) result.sig = best.time_sig.trim();
     if (best.uri && /^https:\/\//.test(best.uri)) result.url = best.uri;
     console.log(
-      `[getsongbpm] "${artist} — ${title}" → "${best.artist?.name ?? '?'} — ${best.song_title ?? '?'}":`,
+      `[getsongbpm] "${artist} — ${title}" → "${best.artist?.name ?? '?'} — ${best.title ?? best.song_title ?? '?'}":`,
       result.key ?? '?',
       result.bpm ? `${result.bpm} BPM` : '',
     );
