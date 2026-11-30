@@ -46,6 +46,8 @@ const IPC = {
   GETSONGBPM_LOOKUP: 'track:getsongbpm',
   TIMING_LOG_APPEND: 'timing:logAppend',
   TIMING_LOG_REVEAL: 'timing:logReveal',
+  DIAG_LOG_APPEND: 'diag:logAppend',
+  DIAG_LOG_REVEAL: 'diag:logReveal',
   PCO_REQUEST: 'pco:request',
   SPOTIFY_TIMING_TEST: 'spotify:timingTest',
   SPOTIFY_CONNECT: 'spotify:connect',
@@ -222,6 +224,9 @@ contextBridge.exposeInMainWorld('runway', {
     appendTimingLog: (line: string) => ipcRenderer.send(IPC.TIMING_LOG_APPEND, line),
     // Open timing.log in the OS file browser for after-service review.
     revealTimingLog: () => ipcRenderer.invoke(IPC.TIMING_LOG_REVEAL),
+    // Runway's own log (runway.log): crashes, stalls, errors.
+    appendDiagLog: (line: string) => ipcRenderer.send(IPC.DIAG_LOG_APPEND, line),
+    revealDiagLog: () => ipcRenderer.invoke(IPC.DIAG_LOG_REVEAL),
     // Experimental Spotify landing-precision test (macOS only).
     spotifyTimingTest: (track?: string) => ipcRenderer.invoke(IPC.SPOTIFY_TIMING_TEST, track),
   },

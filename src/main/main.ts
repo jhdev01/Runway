@@ -4,6 +4,8 @@ import * as fs from 'fs';
 import * as http from 'http';
 import * as https from 'https';
 import { ConfigStore } from './configStore';
+import { installDiagLog, diag, diagLogPath } from './diagLog';
+installDiagLog();
 import { scanFolder, scanPadFolder, readTrackMetadata } from './fileScanner';
 import { relinkConfig } from './relink';
 import { exportLibraryBundle, readBundle, previewBundle, applyBundle, readBundleWaveforms } from './libraryBundle';
@@ -157,6 +159,8 @@ function createWindow() {
   });
 
   mainWindow.on('closed', () => { mainWindow = null; });
+  mainWindow.on('unresponsive', () => diag('STALL', 'window not responding'));
+  mainWindow.on('responsive', () => diag('STALL', 'window responding again'));
 }
 
 function showMainWindow() {
@@ -818,6 +822,11 @@ function registerIpcHandlers() {
     } catch (err) {
       console.warn('[timing-log] append failed', err);
     }
+  });
+  ipcMain.on(IPC.DIAG_LOG_APPEND, (_e, line: unknown) => { if (typeof line === 'string') diag('window', line.slice(0, 2000)); });
+  ipcMain.handle(IPC.DIAG_LOG_REVEAL, async () => {
+    const p = diagLogPath();
+    try { if (!fs.existsSync(p)) fs.writeFileSync(p, '', 'utf8'); shell.showItemInFolder(p); return { ok: true, path: p }; } catch { return { ok: false }; }
   });
   ipcMain.handle(IPC.TIMING_LOG_REVEAL, async () => {
     try {

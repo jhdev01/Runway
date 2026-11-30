@@ -1171,6 +1171,8 @@ export const IPC = {
   // (one-way append); REVEAL opens that file in the OS file browser.
   TIMING_LOG_APPEND: 'timing:logAppend',
   TIMING_LOG_REVEAL: 'timing:logReveal',
+  DIAG_LOG_APPEND: 'diag:logAppend',
+  DIAG_LOG_REVEAL: 'diag:logReveal',
   // Planning Center forwarded HTTPS GET (proxied through main for auth/CORS).
   PCO_REQUEST: 'pco:request',
   // Experimental: measure how precisely the Spotify desktop app can be

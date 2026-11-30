@@ -11,6 +11,7 @@
 // small file per song.
 
 import { app, utilityProcess, type UtilityProcess } from 'electron';
+import { busy, diag } from './diagLog';
 import { spawn, type ChildProcessWithoutNullStreams } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -119,12 +120,14 @@ function getWorker(): UtilityProcess | null {
       waiting.delete(m.id);
       if (m.ok) p.resolve(m.out); else p.reject(new Error(m.error ?? 'analysis failed'));
     });
-    w.on('exit', () => {
+    w.on('exit', (code: number) => {
+      diag('warn', `analysis helper exited (code ${code})`);
       worker = null;
       for (const p of waiting.values()) p.reject(new Error('analysis helper stopped'));
       waiting.clear();
     });
     worker = w;
+    diag('info', 'analysis helper started');
   } catch (e) {
     console.warn('[spotify-key] analysis helper unavailable, running inline', e);
     workerFailed = true;
@@ -139,7 +142,7 @@ function runJob<T>(job: FinishJob | TempoJob): Promise<T> {
   const run = jobChain.then(() => new Promise<T>((resolve, reject) => {
     const w = getWorker();
     if (!w) {
-      try { resolve((job.kind === 'finish' ? runFinish(job) : tempoInline(job.onsets, job.hint)) as T); } catch (e) { reject(e as Error); }
+      try { resolve(busy(`analysis (${job.kind}, inline)`, () => (job.kind === 'finish' ? runFinish(job) : tempoInline(job.onsets, job.hint))) as T); } catch (e) { reject(e as Error); }
       return;
     }
     const id = jobId++;
@@ -162,7 +165,7 @@ function loadWave(uri: string): Wave | null {
   const id = idOf(uri);
   if (!id) return null;
   try {
-    const raw = JSON.parse(fs.readFileSync(path.join(dir(), `${id}.json`), 'utf8')) as { durationSec?: number; peaks?: number[]; key?: SpotifyKeyGuess; keyMiss?: SpotifyKeyMiss; beats?: BeatInfo; tempo?: TempoMap; onsets?: SavedOnsets; hint?: TempoHint };
+    const raw = busy('reading a waveform', () => JSON.parse(fs.readFileSync(path.join(dir(), `${id}.json`), 'utf8'))) as { durationSec?: number; peaks?: number[]; key?: SpotifyKeyGuess; keyMiss?: SpotifyKeyMiss; beats?: BeatInfo; tempo?: TempoMap; onsets?: SavedOnsets; hint?: TempoHint };
     if (typeof raw.durationSec === 'number' && Array.isArray(raw.peaks)) {
       const w: Wave = { durationSec: raw.durationSec, peaks: raw.peaks.map(v => (v < 0 ? -1 : v / 1000)), key: raw.key, keyMiss: raw.keyMiss, beats: raw.beats,
         // Tempos from an older detector are dropped and measured again.
@@ -187,7 +190,7 @@ function saveNow(): void {
     const id = idOf(uri);
     if (!w || !id) continue;
     const body = JSON.stringify({ v: 1, binSec: BIN_SEC, durationSec: w.durationSec, key: w.key, keyMiss: w.keyMiss, beats: w.beats, tempo: w.tempo, onsets: onsetsTo(w.onsets), hint: w.hint, peaks: w.peaks.map(v => (v < 0 ? -1 : Math.round(v * 1000))) });
-    try { fs.writeFileSync(path.join(dir(), `${id}.json`), body); } catch { /* disk full etc.: try next time */ }
+    try { busy('saving a waveform', () => fs.writeFileSync(path.join(dir(), `${id}.json`), body)); } catch { /* disk full etc.: try next time */ }
   }
   dirty.clear();
 }
@@ -578,7 +581,8 @@ export function spotifyWaveformTempos(uris: string[]): Record<string, number> {
     if (!w) continue;
     // Out of date (new detector): measured again in the background, one at
     // a time; the old number isn't shown as if it were current.
-    if (!w.tempo && w.onsets) { queueRetempo(u); continue; }
+    // (Only with the helper: re-measuring a whole list here would stall Runway.)
+    if (!w.tempo && w.onsets) { if (getWorker()) queueRetempo(u); continue; }
     const b = mainBpm(w.tempo, w.durationSec);
     if (b) res[u] = b;
   }

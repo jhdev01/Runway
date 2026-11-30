@@ -1,4 +1,5 @@
 import * as fs from 'fs';
+import { busy } from './diagLog';
 import * as path from 'path';
 import { app } from 'electron';
 import { DEFAULT_CONFIG, type AppConfig } from '../shared/types';
@@ -31,7 +32,7 @@ export class ConfigStore {
     try {
       const dir = path.dirname(this.filePath);
       if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-      fs.writeFileSync(this.filePath, JSON.stringify(config, null, 2), 'utf8');
+      busy('saving settings', () => fs.writeFileSync(this.filePath, JSON.stringify(config, null, 2), 'utf8'));
     } catch (err) {
       console.error('[config] write failed', err);
     }

@@ -120,6 +120,8 @@ declare global {
       diagnostics: {
         appendTimingLog: (line: string) => void;
         revealTimingLog: () => Promise<{ ok: boolean; path?: string; reason?: string }>;
+        appendDiagLog?: (line: string) => void;
+        revealDiagLog?: () => Promise<{ ok: boolean; path?: string }>;
         spotifyTimingTest: (track?: string) => Promise<{
           ok: boolean; reason?: string; track?: string;
           runs?: Array<{ rawErrorMs: number; correctedErrorMs: number; jitterMs: number; commandMs: number; samples: number; loadMs: number }>;

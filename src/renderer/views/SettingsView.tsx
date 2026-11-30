@@ -2881,6 +2881,9 @@ function BackupSection() {
           <button className="btn-secondary" onClick={onRelink} disabled={busy !== null}>
             {busy === 'relink' ? 'Fixing…' : 'Fix missing audio files'}
           </button>
+          <button className="btn-secondary" onClick={() => void window.runway.diagnostics.revealDiagLog?.()} title="Opens Runway's log file (crashes, freezes, errors). Send it along when reporting a problem.">
+            Show log
+          </button>
         </div>
         <div className="settings-field-label" style={{ marginTop: 18 }}>
           Playlists + audio
