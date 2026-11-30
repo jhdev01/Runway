@@ -424,11 +424,10 @@ export function SpotifyWaveformView({ track, edit, onChange, full = false, showN
           <button className="editor-zoom-btn" onClick={() => setZoomY(z => Math.min(ZOOM_MAX_Y, +(z * ZOOM_FACTOR).toFixed(3)))} title="Height zoom in (Shift++)">+</button>
           <button className="editor-zoom-btn" onClick={() => setZoomY(1)} title="Reset (Shift+0)">⟲</button>
         </div>
-        {full && <BeatToggles bpmLabel={bpmLabelOf(tempoMap, dur)} />}
         {waveformsOn && (scanningThis
-          ? <button className="btn-secondary" onClick={() => waveformScanner.stop()}>Stop scan</button>
+          ? <button className="btn-secondary tt-push" onClick={() => waveformScanner.stop()}>Stop scan</button>
           : <button
-              className="btn-secondary"
+              className="btn-secondary tt-push"
               disabled={scan.running}
               onClick={() => void waveformScanner.start([track], { force: true })}
               title={scan.running ? 'Another scan is running' : 'Plays this song start to finish to draw its waveform. You can mute your Mac.'}
@@ -436,6 +435,7 @@ export function SpotifyWaveformView({ track, edit, onChange, full = false, showN
               {scanTarget >= 0.95 ? 'Re-scan this song' : 'Scan this song'}
             </button>)}
       </div>
+      {full && <div className="tt-toolrow"><BeatToggles bpmLabel={bpmLabelOf(tempoMap, dur)} /></div>}
 
       {(silent.macMuted || silent.macVol === 0) && (
         <div className="pp-actions" style={{ marginBottom: 6 }}>

@@ -723,8 +723,8 @@ export function EditorView() {
           <button className="editor-zoom-btn" onClick={zoomYIn} title="Vertical zoom in (Shift++)">+</button>
           <button className="editor-zoom-btn" onClick={resetZoomY} title="Reset (Shift+0)">⟲</button>
         </div>
-        {buffer && <BeatToggles bpmLabel={bpmLabelOf(tempoMap, buffer.duration)} />}
       </div>
+      {buffer && <div className="tt-toolrow"><BeatToggles bpmLabel={bpmLabelOf(tempoMap, buffer.duration)} /></div>}
 
       <div className="editor-canvas-wrap">
         <div

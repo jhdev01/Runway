@@ -555,3 +555,10 @@
 
 /* Bar numbers: small and low, out of the way of the 0:00 / end labels. */
 .tt-beat span { top: auto; bottom: 3px; left: 3px; font: 500 9.5px 'IBM Plex Mono', monospace; color: rgba(255, 255, 255, 0.55); text-shadow: 0 1px 2px #000; }
+
+/* Editor toolbar: playback / zoom on top, beat tools on their own row. */
+.pp-actions { flex-wrap: wrap; row-gap: 8px; }
+.pp-actions > button { white-space: nowrap; }
+.pp-actions .tt-push { margin-left: auto; }
+.tt-toolrow { display: flex; align-items: center; margin: 2px 0 8px; }
+.tt-toolrow .tt-toggles { flex-wrap: wrap; row-gap: 8px; }
