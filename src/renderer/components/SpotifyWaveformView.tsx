@@ -10,8 +10,7 @@ import { NoteMapStrip, ZeroCountdown } from './KeyAnalysis';
 import { InfoTip } from './InfoTip';
 import { EditSuggestions, SuggestionMarkers } from './EditSuggestions';
 import { addApplied, stillApplied, suggestEdits, type EditSuggestion } from '../lib/landLearning';
-import { BeatOverlay, BeatToggles, TempoPanel, bpmLabelOf, useBeats, useMetronome, useTempoPrefs } from './TempoTools';
-import { nearestBeat } from '@shared/tempo';
+import { BeatOverlay, BeatToggles, TempoPanel, bpmLabelOf, useBeats, useMetronome, useSnap, useTempoPrefs } from './TempoTools';
 
 const HEIGHT = 150;
 const ZOOM_MAX_X = 64;
@@ -109,7 +108,9 @@ export function SpotifyWaveformView({ track, edit, onChange, full = false, showN
   [wave?.tempo, wave?.beats]);
   const tempoMap = edit.tempoMap ?? heardTempo;
   const { beats, nums, subs } = useBeats(tempoMap, dur);
-  const snapLand = (sec: number) => (tprefs.snap && beats.length ? nearestBeat(beats, sec) : sec);
+  const snapLand = useSnap(beats, nums);
+  // What the suggested 0:00 lands on: bars or beats, per the Snap setting.
+  const snapGrid = useMemo(() => (tprefs.snapMode === 'off' ? null : tprefs.snapMode === 'bar' ? beats.filter((_, i) => nums[i] === 0) : beats), [tprefs.snapMode, beats, nums]);
 
   // Silence trims and a learned 0:00 for values not set yet (suggestions only).
   const landLearnedAt = useAppStore(st => st.config.landLearning?.at);
@@ -119,10 +120,10 @@ export function SpotifyWaveformView({ track, edit, onChange, full = false, showN
       startSec: d.start > 0.05 ? d.start : undefined,
       endSec: d.end < dur - 0.05 ? d.end : undefined,
       landSec: d.land ?? undefined,
-    }, tprefs.snap ? { beats } : undefined);
+    }, snapGrid && snapGrid.length ? { beats: snapGrid } : undefined);
     return sg.startSec !== undefined || sg.endSec !== undefined || sg.landSec !== undefined ? sg : null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wave, d.start, d.end, d.land, dur, landLearnedAt, tprefs.snap, beats]);
+  }, [wave, d.start, d.end, d.land, dur, landLearnedAt, snapGrid]);
 
   // ── Zoom ──────────────────────────────────────────────────────────────
   const [zoomX, setZoomX] = useState(1);

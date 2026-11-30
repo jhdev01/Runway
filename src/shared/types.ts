@@ -862,6 +862,8 @@ export interface AppConfig {
     showBeats?: boolean;
     /** Editor: the suggested 0:00 and 0:00 marks set by hand land on a beat (default on). */
     snapToBeat?: boolean;
+    /** Editor 0:00 snapping: off, to the nearest beat, or to the nearest bar (beat 1). Shift held skips it. */
+    snapMode?: 'off' | 'beat' | 'bar';
     /** Editor: a click on every beat while previewing (default off), and its volume 0…1. */
     clickOn?: boolean;
     clickVolume?: number;

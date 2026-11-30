@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useAppStore } from '../state/store';
 import { formatDuration } from '../lib/format';
 import {
-  BPM_MAX, BPM_MIN, TIME_SIGS, beatsFromMap, beatsPerBar, bpmAt, clampBpm, mainBpm, scaleMap, sigAt, splitAt, subdivOf, tapTempo,
+  BPM_MAX, BPM_MIN, TIME_SIGS, beatsFromMap, nearestBeat, beatsPerBar, bpmAt, clampBpm, mainBpm, scaleMap, sigAt, splitAt, subdivOf, tapTempo,
   type TempoMap, type TempoSection, type TimeSig,
 } from '@shared/tempo';
 
@@ -26,7 +26,7 @@ export function useTempoPrefs() {
   const set = (patch: Partial<NonNullable<typeof ui>>) => updateConfig({ ui: { ...useAppStore.getState().config.ui, ...patch } });
   return {
     showBeats: ui?.showBeats ?? true,
-    snap: ui?.snapToBeat ?? true,
+    snapMode: (ui?.snapMode ?? (ui?.snapToBeat === false ? 'off' : 'beat')) as 'off' | 'beat' | 'bar',
     clickOn: ui?.clickOn ?? false,
     clickVolume: ui?.clickVolume ?? 0.6,
     beatLines: ui?.beatLines ?? 0.3,
@@ -43,44 +43,85 @@ function Switch({ on, label, extra, onClick, title }: { on: boolean; label: stri
   );
 }
 
+// Shift held anywhere: snapping is skipped while it's down.
+let shiftHeld = false;
+if (typeof window !== 'undefined') {
+  window.addEventListener('keydown', e => { if (e.key === 'Shift') shiftHeld = true; });
+  window.addEventListener('keyup', e => { if (e.key === 'Shift') shiftHeld = false; });
+  window.addEventListener('blur', () => { shiftHeld = false; });
+}
+
+/** Snaps a 0:00 time to the nearest beat or bar, per the Snap setting (Shift held: no snap). */
+export function useSnap(beats: number[], nums: number[]): (sec: number) => number {
+  const { snapMode } = useTempoPrefs();
+  const bars = useMemo(() => beats.filter((_, i) => nums[i] === 0), [beats, nums]);
+  return (sec: number) => {
+    if (snapMode === 'off' || shiftHeld || beats.length === 0) return sec;
+    if (snapMode === 'bar' && bars.length) return nearestBeat(bars, sec);
+    return nearestBeat(beats, sec);
+  };
+}
+
 export function BeatToggles({ bpmLabel }: { bpmLabel: string | null }) {
   const p = useTempoPrefs();
+  const [gear, setGear] = useState(false);
+  useEffect(() => {
+    if (!gear) return;
+    const close = () => setGear(false);
+    window.addEventListener('click', close);
+    return () => window.removeEventListener('click', close);
+  }, [gear]);
   return (
     <div className="tt-toggles">
-      <Switch
-        on={p.showBeats} label="Beats" onClick={() => p.set({ showBeats: !p.showBeats })}
-        title={p.showBeats ? 'Hide the beat bars' : 'Show a bar on every beat (zoom in to see them)'}
-        extra={bpmLabel ? <span className="tt-switch-val">{bpmLabel}</span> : null}
-      />
-      {p.showBeats && (
-        <label className="tt-vol lines" title="How bright the beat lines are">
-          <span className="tt-vol-ico" aria-hidden>Lines</span>
-          <input
-            type="range" min={0.05} max={1} step={0.05} value={p.beatLines}
-            onChange={e => p.set({ beatLines: Number(e.target.value) })}
-            aria-label="Beat line brightness"
-          />
-        </label>
-      )}
-      <Switch
-        on={p.snap} label="Snap to beat" onClick={() => p.set({ snapToBeat: !p.snap })}
-        title={p.snap ? 'The suggested 0:00 and 0:00 marks you set land on a beat. Hold Option while placing one to skip it.' : 'Put 0:00 exactly where you place it'}
-      />
-      <Switch
-        on={p.clickOn} label="Click" onClick={() => p.set({ clickOn: !p.clickOn })}
-        title={p.clickOn ? 'Turn the click off' : 'A click on every beat while the preview plays'}
-      />
-      {p.clickOn && (
-        <label className="tt-vol" title="Click volume">
-          <span aria-hidden>🔊</span>
-          <input
-            type="range" min={0} max={1} step={0.05} value={p.clickVolume}
-            onChange={e => p.set({ clickVolume: Number(e.target.value) })}
-            aria-label="Click volume"
-          />
-          <span className="tt-vol-val">{Math.round(p.clickVolume * 100)}%</span>
-        </label>
-      )}
+      <div className="tt-pill">
+        <Switch
+          on={p.showBeats} label="Beats" onClick={() => p.set({ showBeats: !p.showBeats })}
+          title={p.showBeats ? 'Hide the beat lines' : 'Show a line on every beat (zoom in to see them all)'}
+          extra={bpmLabel ? <span className="tt-switch-val">{bpmLabel}</span> : null}
+        />
+        <button
+          type="button" className={`tt-gear ${gear ? 'on' : ''}`} aria-label="Beat line settings" title="Beat line settings"
+          onClick={e => { e.stopPropagation(); setGear(g => !g); }}
+        >⚙</button>
+        {gear && (
+          <div className="tt-pop" onClick={e => e.stopPropagation()}>
+            <label className="tt-pop-row">
+              <span>Line brightness</span>
+              <input
+                type="range" min={0.05} max={1} step={0.05} value={p.beatLines}
+                onChange={e => p.set({ beatLines: Number(e.target.value) })}
+                aria-label="Beat line brightness"
+              />
+              <span className="tt-vol-val">{Math.round(p.beatLines * 100)}%</span>
+            </label>
+          </div>
+        )}
+      </div>
+      <div className="tt-snap" role="radiogroup" aria-label="Snap 0:00" title="Where a 0:00 mark lands when you place or drag it. Hold Shift to place it freely.">
+        <span className="tt-snap-lbl">Snap</span>
+        {(['off', 'beat', 'bar'] as const).map(m => (
+          <button
+            key={m} type="button" role="radio" aria-checked={p.snapMode === m}
+            className={`tt-seg-btn ${p.snapMode === m ? 'on' : ''}`}
+            onClick={() => p.set({ snapMode: m })}
+          >{m === 'off' ? 'Off' : m === 'beat' ? 'Beat' : 'Bar'}</button>
+        ))}
+      </div>
+      <div className="tt-pill">
+        <Switch
+          on={p.clickOn} label="Click" onClick={() => p.set({ clickOn: !p.clickOn })}
+          title={p.clickOn ? 'Turn the click off' : 'A click on every beat while the preview plays'}
+        />
+        {p.clickOn && (
+          <label className="tt-vol-inline" title="Click volume">
+            <input
+              type="range" min={0} max={1} step={0.05} value={p.clickVolume}
+              onChange={e => p.set({ clickVolume: Number(e.target.value) })}
+              aria-label="Click volume"
+            />
+          </label>
+        )}
+      </div>
     </div>
   );
 }
@@ -257,23 +298,30 @@ export function TempoPanel({ durSec, detected, value, onChange, playheadSec, ana
     setSection({ downbeat: (((now + d) % per) + per) % per });
   };
   const shown = draft ?? fmtBpm(cur.bpm);
-  const pct = ((cur.bpm - 60) / (180 - 60)) * 100;
   const heard = detected ? mainBpm(detected, durSec) : null;
   const changes = (detected?.sections.length ?? 0) > 1;
   const dSig = detected?.sections[0]?.sig;
-  const heardSig = dSig && dSig !== '4/4' ? ` in ${dSig}` : '';
+  const heardSig = dSig && dSig !== '4/4' ? ` · ${dSig}` : '';
   const yourMain = value ? mainBpm(value, durSec) : null;
   const differs = !!value && heard !== null && yourMain !== null
     && (Math.abs(yourMain - heard) > heard * 0.03 || (value.sections[0]?.sig ?? '4/4') !== (dSig ?? '4/4'));
   const end = sections[idx + 1]?.startSec ?? durSec;
+  const part = sections.length > 1 ? `${formatDuration(cur.startSec)}–${formatDuration(end)}` : null;
+  const addChange = () => {
+    if (playheadSec === null) return;
+    const next = splitAt(map, playheadSec, durSec);
+    onChange(next);
+    const k = next.sections.findIndex(s => Math.abs(s.startSec - playheadSec) < 60 / bpmAt(map, playheadSec, durSec));
+    if (k >= 0) setSel(k);
+  };
   return (
     <div className="tt-panel">
-      <div className="tt-row">
-        <div className="tt-bpm">
-          <span className="tt-label">{sections.length > 1 ? `Tempo · ${formatDuration(cur.startSec)}–${formatDuration(end)}` : 'Tempo'}</span>
-          <div className="tt-bpm-ctrl">
+      <div className="tt-main">
+        <div className="tt-group">
+          <span className="tt-label">Tempo{part ? <em> · {part}</em> : null}</span>
+          <div className="tt-ctrl">
             <button type="button" className="tt-btn sq" onClick={e => setBpm(cur.bpm - (e.shiftKey ? 1 : 0.1))} title="Slower by 0.1 (Shift: by 1)">−</button>
-            <label className="tt-bpm-box">
+            <label className="tt-bpm-box" title="Type a tempo, or use the arrow keys (0.1; Shift: 1)">
               <input
                 type="text" inputMode="decimal" value={shown} aria-label="Beats per minute"
                 onChange={e => setDraft(e.target.value)}
@@ -291,46 +339,53 @@ export function TempoPanel({ durSec, detected, value, onChange, playheadSec, ana
               <span>BPM</span>
             </label>
             <button type="button" className="tt-btn sq" onClick={e => setBpm(cur.bpm + (e.shiftKey ? 1 : 0.1))} title="Faster by 0.1 (Shift: by 1)">+</button>
+            <button type="button" className="tt-btn" onClick={onTap} title="Tap along to the song (4 taps or more)">Tap</button>
+            <div className="tt-duo">
+              <button type="button" className="tt-btn" onClick={() => onChange(scaleMap(map, 0.5))} title="Half time (every tempo in the song)">½</button>
+              <button type="button" className="tt-btn" onClick={() => onChange(scaleMap(map, 2))} title="Double time (every tempo in the song)">×2</button>
+            </div>
           </div>
         </div>
-        <div className="tt-slider">
-          <input
-            type="range" min={60} max={180} step={0.1} value={Math.max(60, Math.min(180, cur.bpm))}
-            onChange={e => setBpm(Number(e.target.value))}
-            style={{ ['--pct' as string]: `${Math.max(0, Math.min(100, pct))}%` }}
-            aria-label="Tempo slider"
-          />
-          <div className="tt-ticks"><span>60</span><span>90</span><span>120</span><span>150</span><span>180</span></div>
-        </div>
-        <div className="tt-actions">
-          <button type="button" className="tt-btn" onClick={() => onChange(scaleMap(map, 0.5))} title="Half time (every tempo in the song)">½</button>
-          <button type="button" className="tt-btn" onClick={() => onChange(scaleMap(map, 2))} title="Double time (every tempo in the song)">×2</button>
-          <button type="button" className="tt-btn" onClick={onTap} title="Tap along to the song (4 taps or more)">Tap</button>
-          <button type="button" className="tt-btn" onClick={e => nudge(-(e.shiftKey ? period / 4 : 0.02))} title="Slide the beats earlier (Shift: a quarter beat)">◀ Beats</button>
-          <button type="button" className="tt-btn" onClick={e => nudge(e.shiftKey ? period / 4 : 0.02)} title="Slide the beats later (Shift: a quarter beat)">Beats ▶</button>
-          <button type="button" className="tt-btn" disabled={!value} onClick={() => { onChange(undefined); setSel(0); }} title="Back to what Runway heard">Reset</button>
-        </div>
-      </div>
 
-      <div className="tt-row tt-sig-row">
-        <span className="tt-label">Time signature{sections.length > 1 && !oneSig ? ` · ${formatDuration(cur.startSec)}–${formatDuration(end)}` : ''}</span>
-        <div className="tt-seg" role="radiogroup" aria-label="Time signature">
-          {TIME_SIGS.map(sg => (
+        <div className="tt-group">
+          <span className="tt-label">Time</span>
+          <div className="tt-ctrl">
+            <select
+              className="tt-select" value={curSig} onChange={e => setSig(e.target.value as TimeSig)}
+              aria-label="Time signature"
+              title="Time signature. In 6/8 and 12/8 a beat is a dotted quarter (three eighths)."
+            >
+              {TIME_SIGS.map(sg => <option key={sg} value={sg}>{sg}</option>)}
+            </select>
+          </div>
+        </div>
+
+        <div className="tt-group">
+          <span className="tt-label">Line up</span>
+          <div className="tt-ctrl">
+            <div className="tt-duo" title="Slide the beat lines onto the hits (Shift: a quarter beat)">
+              <button type="button" className="tt-btn" onClick={e => nudge(-(e.shiftKey ? period / 4 : 0.02))} aria-label="Beats earlier">◀</button>
+              <span className="tt-duo-lbl">Beats</span>
+              <button type="button" className="tt-btn" onClick={e => nudge(e.shiftKey ? period / 4 : 0.02)} aria-label="Beats later">▶</button>
+            </div>
+            <div className="tt-duo" title="Move beat 1 of the bar by one beat">
+              <button type="button" className="tt-btn" onClick={() => shiftBar(-1)} aria-label="Bar 1 earlier">◀</button>
+              <span className="tt-duo-lbl">Bar 1</span>
+              <button type="button" className="tt-btn" onClick={() => shiftBar(1)} aria-label="Bar 1 later">▶</button>
+            </div>
+          </div>
+        </div>
+
+        <div className="tt-group tt-end">
+          <span className="tt-label">&nbsp;</span>
+          <div className="tt-ctrl">
             <button
-              key={sg} type="button" role="radio" aria-checked={curSig === sg}
-              className={`tt-seg-btn ${curSig === sg ? 'on' : ''}`}
-              onClick={() => setSig(sg)}
-              title={sg === '6/8' || sg === '12/8' ? `${sg}: a beat is a dotted quarter (three eighths); the BPM counts those beats` : `${sg}: ${beatsPerBar(sg)} beats to a bar`}
-            >{sg}</button>
-          ))}
+              type="button" className="tt-btn ghost" onClick={addChange} disabled={playheadSec === null}
+              title={playheadSec === null ? 'Click the waveform to put the playhead where the tempo changes' : 'Start a new tempo at the playhead'}
+            >+ Tempo change</button>
+            {value && <button type="button" className="tt-btn ghost" onClick={() => { onChange(undefined); setSel(0); }} title="Back to what Runway heard">Reset</button>}
+          </div>
         </div>
-        <div className="tt-bar-shift">
-          <button type="button" className="tt-btn" onClick={() => shiftBar(-1)} title="Move beat 1 of the bar one beat earlier">◀ Bar 1</button>
-          <button type="button" className="tt-btn" onClick={() => shiftBar(1)} title="Move beat 1 of the bar one beat later">Bar 1 ▶</button>
-        </div>
-        {subdivOf(curSig) > 1 && (
-          <span className="tt-note">One beat = three eighths · eighths at {fmtBpm(cur.bpm * 3)} BPM</span>
-        )}
       </div>
 
       {cur.bpmEnd !== undefined && (
@@ -347,59 +402,44 @@ export function TempoPanel({ durSec, detected, value, onChange, playheadSec, ana
         </div>
       )}
 
-      <div className="tt-sections">
-        <span className="tt-label">Tempo changes</span>
-        {sections.map((s, i) => (
+      {sections.length > 1 && (
+        <div className="tt-sections">
+          {sections.map((s, i) => (
+            <button
+              key={`${s.startSec}-${i}`} type="button"
+              className={`tt-chip ${i === idx ? 'on' : ''} ${s.bpmEnd !== undefined ? 'ramp' : ''}`}
+              onClick={() => { setSel(i); setDraft(null); }}
+            >
+              <small>{formatDuration(s.startSec)} – {formatDuration(sections[i + 1]?.startSec ?? durSec)}</small>
+              {sectionLabel(s)}
+            </button>
+          ))}
           <button
-            key={`${s.startSec}-${i}`} type="button"
-            className={`tt-chip ${i === idx ? 'on' : ''} ${s.bpmEnd !== undefined ? 'ramp' : ''}`}
-            onClick={() => { setSel(i); setDraft(null); }}
-          >
-            <small>{formatDuration(s.startSec)} – {formatDuration(sections[i + 1]?.startSec ?? durSec)}</small>
-            {sectionLabel(s)}
-          </button>
-        ))}
-        <button
-          type="button" className="tt-chip add"
-          disabled={playheadSec === null}
-          onClick={() => {
-            if (playheadSec === null) return;
-            const next = splitAt(map, playheadSec, durSec);
-            onChange(next);
-            const k = next.sections.findIndex(s => Math.abs(s.startSec - playheadSec) < 60 / bpmAt(map, playheadSec, durSec));
-            if (k >= 0) setSel(k);
-          }}
-          title={playheadSec === null ? 'Click the waveform to put the playhead where the tempo changes' : 'Start a new tempo at the playhead'}
-        >+ Tempo change at playhead</button>
-        {sections.length > 1 && (
-          <>
+            type="button" className="tt-chip add"
+            onClick={() => setSection(cur.bpmEnd === undefined
+              ? { bpmEnd: sections[idx + 1]?.bpm ?? cur.bpm }
+              : { bpmEnd: undefined })}
+            title={cur.bpmEnd === undefined ? 'Change the tempo gradually across this part' : 'Hold one tempo across this part'}
+          >{cur.bpmEnd === undefined ? 'Make gradual' : 'Make steady'}</button>
+          {idx > 0 && (
             <button
               type="button" className="tt-chip add"
-              onClick={() => setSection(cur.bpmEnd === undefined
-                ? { bpmEnd: sections[idx + 1]?.bpm ?? cur.bpm }
-                : { bpmEnd: undefined })}
-              title={cur.bpmEnd === undefined ? 'Change the tempo gradually across this part' : 'Hold one tempo across this part'}
-            >{cur.bpmEnd === undefined ? 'Make gradual' : 'Make steady'}</button>
-            {idx > 0 && (
-              <button
-                type="button" className="tt-chip add"
-                onClick={() => { commit(sections.filter((_, i) => i !== idx)); setSel(idx - 1); }}
-                title="Remove this tempo change (the part before carries on)"
-              >Remove change</button>
-            )}
-          </>
-        )}
-      </div>
+              onClick={() => { commit(sections.filter((_, i) => i !== idx)); setSel(idx - 1); }}
+              title="Remove this tempo change (the part before carries on)"
+            >Remove change</button>
+          )}
+        </div>
+      )}
 
       <div className="tt-status">
         <span className={`tt-dot ${value ? 'yours' : detected ? 'heard' : ''}`} />
         {value
-          ? <>Your tempo{heard ? <> · Runway heard <strong>{fmtBpm(heard)} BPM{heardSig}</strong>{changes ? ' with tempo changes' : ''}{differs ? <> (press <strong>Reset</strong> to use it)</> : null}</> : null}.</>
+          ? <>Your tempo{heard ? <> · Runway heard {fmtBpm(heard)}{heardSig}{differs ? ' (Reset to use it)' : ''}</> : null}</>
           : detected
-            ? <>Runway heard <strong>{fmtBpm(heard ?? cur.bpm)} BPM{heardSig}</strong>{changes ? `, with ${detected.sections.length - 1} tempo change${detected.sections.length === 2 ? '' : 's'}` : ''}{(detected.confidence ?? 1) < 0.35 ? ' (the beat isn’t very clear)' : ''}.</>
+            ? <>Runway heard {fmtBpm(heard ?? cur.bpm)} BPM{heardSig}{changes ? ` · ${detected.sections.length - 1} tempo change${detected.sections.length === 2 ? '' : 's'}` : ''}{(detected.confidence ?? 1) < 0.35 ? ' · the beat isn’t very clear' : ''}</>
             : null}
-        {' '}± and arrows step by 0.1 (Shift: 1). ◀ Beats ▶ slides the bars to line up with the hits.
-        {tapNote && <span className="tt-note"> {tapNote}</span>}
+        {subdivOf(curSig) > 1 && <> · one beat = three eighths ({fmtBpm(cur.bpm * 3)} in eighths)</>}
+        {tapNote && <span className="tt-note"> · {tapNote}</span>}
       </div>
     </div>
   );

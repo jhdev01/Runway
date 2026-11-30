@@ -13,9 +13,9 @@ import type { KeyDetectResult } from '@shared/keyDetect';
 import { InfoTip } from '../components/InfoTip';
 import { EditSuggestions, SuggestionMarkers } from '../components/EditSuggestions';
 import { addApplied, bufferBeats, bufferEnvelope, bufferTempo, removeTrackSuggestions, stillApplied, suggestEdits, type EditSuggestion } from '../lib/landLearning';
-import { BeatOverlay, BeatToggles, KeyPanelButton, TempoPanel, bpmLabelOf, useBeats, useKeyPanel, useMetronome, useTempoPrefs } from '../components/TempoTools';
+import { BeatOverlay, BeatToggles, KeyPanelButton, TempoPanel, bpmLabelOf, useBeats, useKeyPanel, useMetronome, useSnap, useTempoPrefs } from '../components/TempoTools';
 import { keyColor as keyColorFold, displayKey as displayKeyFold } from '@shared/music';
-import { mainBpm, nearestBeat, type TempoMap } from '@shared/tempo';
+import { mainBpm, type TempoMap } from '@shared/tempo';
 
 /**
  * Non-destructive audio editor — pick a track, set trim points and fades,
@@ -172,7 +172,9 @@ export function EditorView() {
   const yourTempo = allTracksForTempo(trackId);
   const tempoMap = yourTempo ?? heardTempo;
   const { beats, nums, subs } = useBeats(tempoMap, buffer?.duration ?? 0);
-  const snapLand = (sec: number) => (tprefs.snap && beats.length ? nearestBeat(beats, sec) : sec);
+  const snapLand = useSnap(beats, nums);
+  // What the suggested 0:00 lands on: bars or beats, per the Snap setting.
+  const snapGrid = useMemo(() => (tprefs.snapMode === 'off' ? null : tprefs.snapMode === 'bar' ? beats.filter((_, i) => nums[i] === 0) : beats), [tprefs.snapMode, beats, nums]);
 
   const suggestion = useMemo(() => {
     if (!bufferEnv || !buffer) return null;
@@ -180,10 +182,10 @@ export function EditorView() {
       startSec: startSec > 0.01 ? startSec : undefined,
       endSec: endSec < buffer.duration - 0.01 ? endSec : undefined,
       landSec: landSec ?? undefined,
-    }, tprefs.snap ? { beats } : undefined);
+    }, snapGrid && snapGrid.length ? { beats: snapGrid } : undefined);
     return s.startSec !== undefined || s.endSec !== undefined || s.landSec !== undefined ? s : null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bufferEnv, startSec, endSec, landSec, landLearnedAt, tprefs.snap, beats]);
+  }, [bufferEnv, startSec, endSec, landSec, landLearnedAt, snapGrid]);
 
   const previewSourceRef = useRef<AudioBufferSourceNode | null>(null);
   const previewGainRef = useRef<GainNode | null>(null);
