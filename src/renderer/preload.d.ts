@@ -50,7 +50,7 @@ declare global {
           artist: string,
           title: string,
           apiKey: string,
-        ) => Promise<{ key?: string; bpm?: number; reason?: string } | null>;
+        ) => Promise<{ key?: string; bpm?: number; sig?: string; url?: string; reason?: string } | null>;
         multitracksLookup: (
           artist: string,
           title: string,

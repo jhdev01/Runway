@@ -655,6 +655,10 @@ export interface MtTempoInfo {
   miss?: string;
   /** When it was looked up (ms). */
   at: number;
+  /** Where the tempo came from (default MultiTracks). */
+  source?: 'multitracks' | 'getsongbpm';
+  /** GetSongBPM was asked too (after a MultiTracks miss). */
+  triedGsb?: boolean;
 }
 
 /** MultiTracks' tempo in Runway's terms: 6/8 and 12/8 count dotted quarters (x 2/3). */

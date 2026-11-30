@@ -577,3 +577,5 @@
 .tt-mt.ok { color: #6ee7b7; }
 .tt-mt-use { height: 22px; padding: 0 9px; border-radius: 6px; border: 1px solid #2f6fb0; background: rgba(0, 122, 209, 0.15); color: #9fd2ff; font: 700 11.5px var(--font-ui); cursor: pointer; }
 .tt-mt-use:hover { background: rgba(0, 122, 209, 0.3); }
+.tt-mt-link { color: inherit; text-decoration: underline; text-decoration-color: rgba(255, 255, 255, 0.3); text-underline-offset: 2px; }
+.tt-mt-link:hover { text-decoration-color: currentColor; }

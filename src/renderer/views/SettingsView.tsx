@@ -1671,6 +1671,20 @@ function EngineSettings({ parts }: { parts: EnginePart[] }) {
           </div>
         </label>
       </section>
+      <section className="settings-section set-card">
+        <div className="settings-section-title">Tempo lookup<InfoTip>When you open a song in the Editor, Runway looks up its published tempo and time signature on MultiTracks.com and uses them when they agree with what it hears. For songs MultiTracks doesn't have, it can also ask GetSongBPM.com (free key, 5,000 lookups a day). Leave the key blank to use MultiTracks only.</InfoTip></div>
+        <div className="pp-field" style={{ maxWidth: 520 }}>
+          <label className="pp-label">GetSongBPM API key</label>
+          <input
+            type="text" spellCheck={false} placeholder="Paste your free key (blank: MultiTracks only)"
+            value={config.getsongbpm?.apiKey ?? ''}
+            onChange={e => updateConfig({ getsongbpm: { ...(config.getsongbpm ?? {}), apiKey: e.target.value.trim() || undefined } })}
+          />
+          <span style={{ fontSize: 12.5, color: 'var(--text-dim)', marginTop: 6 }}>
+            Get one free at <a href="https://getsongbpm.com/api" target="_blank" rel="noreferrer" style={{ color: 'inherit' }}>getsongbpm.com/api</a>. Tempo data from GetSongBPM.com is credited where it's shown.
+          </span>
+        </div>
+      </section>
       </>)}
 
       {show('preservice') && !show('fades') && (<>

@@ -122,7 +122,7 @@ contextBridge.exposeInMainWorld('runway', {
       artist: string,
       title: string,
       apiKey: string,
-    ): Promise<{ key?: string; bpm?: number; reason?: string } | null> =>
+    ): Promise<{ key?: string; bpm?: number; sig?: string; url?: string; reason?: string } | null> =>
       ipcRenderer.invoke(IPC.GETSONGBPM_LOOKUP, { artist, title, apiKey }),
     // Return shape mirrors MultitracksResult in main/multitracksLookup.ts.
     // Spelled out rather than imported: this file deliberately carries no

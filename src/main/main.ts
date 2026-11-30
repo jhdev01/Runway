@@ -1286,6 +1286,10 @@ async function spotifyLookup(
 interface GetsongbpmResult {
   key?: string;
   bpm?: number;
+  /** Time signature as listed ("4/4", "6/8"...). */
+  sig?: string;
+  /** The matched song's page on getsongbpm.com (attribution link). */
+  url?: string;
   reason?: string;
 }
 const getsongbpmCache = new Map<string, GetsongbpmResult>();
@@ -1357,6 +1361,8 @@ async function getsongbpmLookup(
       song_title?: string;
       tempo?: string | number;
       key_of?: string;
+      time_sig?: string;
+      uri?: string;
       artist?: { name?: string };
     }
     const json = await res.json() as {
@@ -1437,6 +1443,8 @@ async function getsongbpmLookup(
       const k = normalizeGsbKey(best.key_of);
       if (k) result.key = k;
     }
+    if (best.time_sig && /^\d{1,2}\/\d{1,2}$/.test(best.time_sig.trim())) result.sig = best.time_sig.trim();
+    if (best.uri && /^https:\/\//.test(best.uri)) result.url = best.uri;
     console.log(
       `[getsongbpm] "${artist} — ${title}" → "${best.artist?.name ?? '?'} — ${best.song_title ?? '?'}":`,
       result.key ?? '?',

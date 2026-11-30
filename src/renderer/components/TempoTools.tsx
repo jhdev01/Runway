@@ -135,14 +135,29 @@ const mtAsked = new Set<string>();
 export function useMtTempo(current: MtTempoInfo | undefined, q: { artist: string; title: string; durSec?: number } | null, save: (mt: MtTempoInfo) => void) {
   const saveRef = useRef(save);
   saveRef.current = save;
-  const key = q ? `${q.artist}|${q.title}` : '';
+  const gsbKey = useAppStore(s => s.config.getsongbpm?.apiKey?.trim() ?? '');
+  const key = q ? `${q.artist}|${q.title}|${gsbKey ? 'g' : ''}` : '';
   useEffect(() => {
     if (!q || !q.title || mtAsked.has(key)) return;
-    if (current && (current.bpm || Date.now() - current.at < 14 * 86400_000)) return;
+    const fresh = current && Date.now() - current.at < 14 * 86400_000;
+    // Have a tempo, or a recent miss (GetSongBPM asked too, or no key for it).
+    if (current?.bpm || (fresh && (current?.triedGsb || !gsbKey))) return;
     mtAsked.add(key);
-    void window.runway.files.multitracksTempo(q.artist, q.title, q.durSec).then(r => {
-      saveRef.current(r.bpm ? { bpm: r.bpm, sig: r.sig, url: r.url, at: Date.now() } : { miss: r.reason ?? 'No MultiTracks match', at: Date.now() });
-    }).catch(() => { mtAsked.delete(key); });
+    void (async () => {
+      // MultiTracks first; a recent MultiTracks miss isn't asked again.
+      let miss = current?.miss;
+      if (!fresh) {
+        const r = await window.runway.files.multitracksTempo(q.artist, q.title, q.durSec);
+        if (r.bpm) { saveRef.current({ bpm: r.bpm, sig: r.sig, url: r.url, at: Date.now(), source: 'multitracks' }); return; }
+        miss = r.reason ?? 'No MultiTracks match';
+      }
+      // Not on MultiTracks: GetSongBPM, when there's a key for it.
+      if (gsbKey) {
+        const g = await window.runway.files.getsongbpmLookup(q.artist, q.title, gsbKey).catch(() => null);
+        if (g?.bpm) { saveRef.current({ bpm: g.bpm, sig: g.sig, url: g.url ?? 'https://getsongbpm.com', at: Date.now(), source: 'getsongbpm' }); return; }
+      }
+      saveRef.current({ miss: miss ?? 'No match', at: Date.now(), triedGsb: !!gsbKey });
+    })().catch(() => { mtAsked.delete(key); });
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
@@ -463,14 +478,19 @@ export function TempoPanel({ durSec, detected, value, onChange, playheadSec, ana
             ? <>Runway heard {fmtBpm(heard ?? cur.bpm)} BPM{heardSig}{changes ? ` · ${detected.sections.length - 1} tempo change${detected.sections.length === 2 ? '' : 's'}` : ''}{(detected.confidence ?? 1) < 0.35 ? ' · the beat isn’t very clear' : ''}</>
             : null}
         {subdivOf(curSig) > 1 && <> · one beat = three eighths ({fmtBpm(cur.bpm * 3)} in eighths)</>}
-        {mt?.bpm && (mtMatched && !value
-          ? <> · <span className="tt-mt ok" title={mt.url}>matches MultiTracks ({fmtBpm(mt.bpm)}{mt.sig && mt.sig !== '4/4' ? ` · ${mt.sig}` : ''})</span></>
-          : <> · <span className="tt-mt" title={mt.url}>MultiTracks: {fmtBpm(mt.bpm)}{mt.sig ? ` · ${mt.sig}` : ''}</span>
-            {' '}<button type="button" className="tt-mt-use" onClick={() => {
-              const h = mtHint(mt);
-              if (!h) return;
-              onChange({ sections: [{ startSec: (detected ?? map).sections[0]?.startSec ?? 0, bpm: h.bpm, sig: h.sig }] });
-            }} title={mt.sig === '6/8' || mt.sig === '12/8' ? `Use it (${fmtBpm(mtHint(mt)?.bpm ?? 0)} per dotted quarter)` : 'Use this tempo'}>Use</button></>)}
+        {mt?.bpm && (() => {
+          const src = mt.source === 'getsongbpm' ? 'GetSongBPM' : 'MultiTracks';
+          const sigTxt = mt.sig && mt.sig !== '4/4' ? ` · ${mt.sig}` : '';
+          const link = <a className="tt-mt-link" href={mt.url ?? (src === 'GetSongBPM' ? 'https://getsongbpm.com' : 'https://www.multitracks.com')} target="_blank" rel="noreferrer">{src}</a>;
+          return mtMatched && !value
+            ? <> · <span className="tt-mt ok">matches {link} ({fmtBpm(mt.bpm)}{sigTxt})</span></>
+            : <> · <span className="tt-mt">{link}: {fmtBpm(mt.bpm)}{mt.sig ? ` · ${mt.sig}` : ''}</span>
+              {' '}<button type="button" className="tt-mt-use" onClick={() => {
+                const h = mtHint(mt);
+                if (!h) return;
+                onChange({ sections: [{ startSec: (detected ?? map).sections[0]?.startSec ?? 0, bpm: h.bpm, sig: h.sig }] });
+              }} title={mt.sig === '6/8' || mt.sig === '12/8' ? `Use it (${fmtBpm(mtHint(mt)?.bpm ?? 0)} per dotted quarter)` : 'Use this tempo'}>Use</button></>;
+        })()}
         {tapNote && <span className="tt-note"> · {tapNote}</span>}
       </div>
     </div>
