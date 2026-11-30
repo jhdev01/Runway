@@ -32,6 +32,8 @@ export interface Track {
   /** Tempo set by the operator in the Editor, including tempo changes (wins
    *  over the detected one; `bpm` follows its main tempo). */
   tempoMap?: import('./tempo').TempoMap;
+  /** MultiTracks' published tempo and time signature for this song (looked up once). */
+  mtTempo?: import('./tempo').MtTempoInfo;
   addedAt: string;          // ISO timestamp
   // Key detected from the audio itself (Library → "Detect keys"). Kept
   // separate from `key` so the operator's own tag is never overwritten —
@@ -1196,6 +1198,7 @@ export const IPC = {
   APPLE_STORE_LOOKUP: 'purchases:appleLookup',
   PURCHASES_FIND: 'purchases:find',
   MULTITRACKS_LOOKUP: 'track:multitracks',
+  MULTITRACKS_TEMPO: 'track:multitracks-tempo',
 } as const;
 
 // ── Spotify (experimental) ────────────────────────────────────────────
@@ -1287,6 +1290,8 @@ export interface SpotifyTrackEdit {
   keyAuto?: boolean;
   /** Tempo set by the operator in the Editor (wins over the detected one). */
   tempoMap?: import('./tempo').TempoMap;
+  /** MultiTracks' published tempo and time signature for this song (looked up once). */
+  mtTempo?: import('./tempo').MtTempoInfo;
 }
 
 /** One command to the Spotify desktop app (macOS, experimental). */

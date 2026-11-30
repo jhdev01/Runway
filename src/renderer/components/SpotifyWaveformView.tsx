@@ -10,7 +10,8 @@ import { NoteMapStrip, ZeroCountdown } from './KeyAnalysis';
 import { InfoTip } from './InfoTip';
 import { EditSuggestions, SuggestionMarkers } from './EditSuggestions';
 import { addApplied, stillApplied, suggestEdits, type EditSuggestion } from '../lib/landLearning';
-import { BeatOverlay, BeatToggles, TempoPanel, bpmLabelOf, useBeats, useMetronome, useSnap, useTempoPrefs } from './TempoTools';
+import { BeatOverlay, BeatToggles, TempoPanel, bpmLabelOf, useBeats, useMetronome, useMtTempo, useSnap, useTempoPrefs } from './TempoTools';
+import { applyMtHint } from '@shared/tempo';
 
 const HEIGHT = 150;
 const ZOOM_MAX_X = 64;
@@ -106,7 +107,13 @@ export function SpotifyWaveformView({ track, edit, onChange, full = false, showN
   const heardTempo = useMemo(() => wave?.tempo
     ?? (wave?.beats && wave.beats.beats.length > 1 ? { sections: [{ startSec: wave.beats.beats[0], bpm: wave.beats.bpm }], confidence: wave.beats.confidence } : null),
   [wave?.tempo, wave?.beats]);
-  const tempoMap = edit.tempoMap ?? heardTempo;
+  // MultiTracks' published tempo: looked up once, saved with the song's edits.
+  const editRef = useRef(edit);
+  editRef.current = edit;
+  useMtTempo(edit.mtTempo, track.title ? { artist: track.artist, title: track.title, durSec: dur } : null,
+    mt => onChange({ ...editRef.current, mtTempo: mt }));
+  const hinted = useMemo(() => applyMtHint(heardTempo, edit.mtTempo, dur), [heardTempo, edit.mtTempo, dur]);
+  const tempoMap = edit.tempoMap ?? hinted.map;
   const { beats, nums, subs } = useBeats(tempoMap, dur);
   const snapLand = useSnap(beats, nums);
   // What the suggested 0:00 lands on: bars or beats, per the Snap setting.
@@ -556,11 +563,13 @@ export function SpotifyWaveformView({ track, edit, onChange, full = false, showN
       {full && (
         <TempoPanel
           durSec={dur}
-          detected={heardTempo}
+          detected={hinted.map}
           value={edit.tempoMap}
           onChange={m => onChange({ ...edit, tempoMap: m })}
           playheadSec={playhead}
           analyzing={false}
+          mt={edit.mtTempo}
+          mtMatched={hinted.matched}
         />
       )}
       {suggestion && full && (

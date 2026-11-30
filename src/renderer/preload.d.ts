@@ -56,6 +56,11 @@ declare global {
           title: string,
           durationSec?: number,
         ) => Promise<MultitracksResult>;
+        multitracksTempo: (
+          artist: string,
+          title: string,
+          durationSec?: number,
+        ) => Promise<{ bpm?: number; sig?: string; key?: string; url?: string; title?: string; artist?: string; score?: number; reason?: string }>;
         libraryPaths: () => Promise<{ audioDir: string; padsDir: string; userDataDir: string }>;
         revealFolder: (folderPath: string) => Promise<void>;
         writeWav: (req: { suggestedName: string; bytes: ArrayBuffer }) => Promise<string | null>;

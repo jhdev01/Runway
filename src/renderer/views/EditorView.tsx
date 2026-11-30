@@ -13,9 +13,9 @@ import type { KeyDetectResult } from '@shared/keyDetect';
 import { InfoTip } from '../components/InfoTip';
 import { EditSuggestions, SuggestionMarkers } from '../components/EditSuggestions';
 import { addApplied, bufferBeats, bufferEnvelope, bufferTempo, removeTrackSuggestions, stillApplied, suggestEdits, type EditSuggestion } from '../lib/landLearning';
-import { BeatOverlay, BeatToggles, KeyPanelButton, TempoPanel, bpmLabelOf, useBeats, useKeyPanel, useMetronome, useSnap, useTempoPrefs } from '../components/TempoTools';
+import { BeatOverlay, BeatToggles, KeyPanelButton, TempoPanel, bpmLabelOf, useBeats, useKeyPanel, useMetronome, useMtTempo, useSnap, useTempoPrefs } from '../components/TempoTools';
 import { keyColor as keyColorFold, displayKey as displayKeyFold } from '@shared/music';
-import { mainBpm, type TempoMap } from '@shared/tempo';
+import { applyMtHint, mainBpm, type TempoMap } from '@shared/tempo';
 
 /**
  * Non-destructive audio editor — pick a track, set trim points and fades,
@@ -170,7 +170,12 @@ export function EditorView() {
     return () => window.clearTimeout(t);
   }, [buffer, trackId]); // eslint-disable-line react-hooks/exhaustive-deps
   const yourTempo = allTracksForTempo(trackId);
-  const tempoMap = yourTempo ?? heardTempo;
+  // MultiTracks' published tempo: looked up once, saved on the song.
+  const mtTrack = useAppStore(s => (trackId ? s.config.tracks.find(t => t.id === trackId) : undefined));
+  useMtTempo(mtTrack?.mtTempo, mtTrack?.title ? { artist: mtTrack.artist ?? '', title: mtTrack.title, durSec: buffer?.duration } : null,
+    mt => { if (trackId) updateTrack(trackId, { mtTempo: mt }); });
+  const hinted = useMemo(() => applyMtHint(heardTempo, mtTrack?.mtTempo, buffer?.duration ?? 0), [heardTempo, mtTrack?.mtTempo, buffer]);
+  const tempoMap = yourTempo ?? hinted.map;
   const { beats, nums, subs } = useBeats(tempoMap, buffer?.duration ?? 0);
   const snapLand = useSnap(beats, nums);
   // What the suggested 0:00 lands on: bars or beats, per the Snap setting.
@@ -861,8 +866,10 @@ export function EditorView() {
           )}
           <TempoPanel
             durSec={buffer.duration}
-            detected={heardTempo}
+            detected={hinted.map}
             value={yourTempo}
+            mt={mtTrack?.mtTempo}
+            mtMatched={hinted.matched}
             analyzing={tempoBusy}
             playheadSec={playheadSec}
             onChange={m => {

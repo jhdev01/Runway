@@ -20,7 +20,7 @@ const EXPORT_EXTRAS_KEY = '__runwayExport';
 import type { SpotifyPlayerCommand } from '../shared/types';
 import { spotifyConnect, spotifyHealth, spotifyStatus, spotifyDisconnect, spotifyReadPlaylist, spotifyListPlaylists, spotifyFetchArt } from './spotifyAccount';
 import { RemoteServer, listLanUrls, listNetworkInterfaces, type RemoteSnapshot } from './remoteServer';
-import { multitracksLookup } from './multitracksLookup';
+import { multitracksLookup, multitracksTempo } from './multitracksLookup';
 
 const isDev = process.env.NODE_ENV === 'development';
 
@@ -750,6 +750,13 @@ function registerIpcHandlers() {
       ? args.durationSec
       : undefined;
     return await multitracksLookup(artist, title, durationSec);
+  });
+  // Tempo + time signature for the matched song (its public page).
+  ipcMain.handle(IPC.MULTITRACKS_TEMPO, async (_e, args: { artist?: string; title?: string; durationSec?: number }) => {
+    const title = (args?.title ?? '').trim();
+    if (!title) return { reason: 'No title provided' };
+    const durationSec = typeof args?.durationSec === 'number' && args.durationSec > 0 ? args.durationSec : undefined;
+    return await multitracksTempo((args?.artist ?? '').trim(), title, durationSec);
   });
 
   ipcMain.handle(IPC.FILE_IMPORT, async (_e, srcPath: string) => {

@@ -68,6 +68,7 @@ const IPC = {
   // MultiTracks.com song lookup — returns the published original master
   // key for worship songs, plus alternates when the catalog disagrees.
   MULTITRACKS_LOOKUP: 'track:multitracks',
+  MULTITRACKS_TEMPO: 'track:multitracks-tempo',
 } as const;
 
 interface MtCandidate {
@@ -136,6 +137,9 @@ contextBridge.exposeInMainWorld('runway', {
       reason?: string;
     }> =>
       ipcRenderer.invoke(IPC.MULTITRACKS_LOOKUP, { artist, title, durationSec }),
+    // Tempo + time signature from MultiTracks (shape: MultitracksTempo in main/multitracksLookup.ts).
+    multitracksTempo: (artist: string, title: string, durationSec?: number): Promise<{ bpm?: number; sig?: string; key?: string; url?: string; title?: string; artist?: string; score?: number; reason?: string }> =>
+      ipcRenderer.invoke(IPC.MULTITRACKS_TEMPO, { artist, title, durationSec }),
     libraryPaths: () => ipcRenderer.invoke(IPC.LIBRARY_PATHS),
     revealFolder: (folderPath: string): Promise<void> =>
       ipcRenderer.invoke(IPC.REVEAL_FOLDER, folderPath),

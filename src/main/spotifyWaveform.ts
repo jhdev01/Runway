@@ -102,6 +102,16 @@ function onsetsFrom(r: unknown): Onsets | undefined {
   } catch { return undefined; }
 }
 
+/** The tempo from everything heard of a song (needs 20 s or more). */
+function tempoFromOnsets(o: Onsets): TempoMap | null {
+  const heardSec = Math.round(o.heard.reduce((x, y) => x + y, 0) * o.hopSec);
+  if (heardSec < 20) return null;
+  try {
+    const m = analyzeOnsets({ hopSec: o.hopSec, lead: o.lead, flux: Float64Array.from(o.flux), low: Float64Array.from(o.low) }, 0);
+    return m ? { ...m, heardSec } : null;
+  } catch { return null; }
+}
+
 function loadWave(uri: string): Wave | null {
   const cached = waves.get(uri);
   if (cached) return cached;
@@ -115,6 +125,7 @@ function loadWave(uri: string): Wave | null {
         // Tempos from an older detector are dropped and measured again.
         tempo: raw.tempo?.v === TEMPO_ALGO ? raw.tempo : undefined,
         onsets: onsetsFrom(raw.onsets) };
+
       waves.set(uri, w);
       return w;
     }
@@ -315,14 +326,10 @@ function finishKey(): void {
           o.flux[k] = oc.flux[i]; o.low[k] = oc.low[i]; o.heard[k] = 1;
         }
       }
-      const o = w.onsets;
-      const heardSec = o ? Math.round(o.heard.reduce((x, y) => x + y, 0) * o.hopSec) : 0;
-      if (o && heardSec >= 20) {
-        const m = analyzeOnsets({ hopSec: o.hopSec, lead: o.lead, flux: Float64Array.from(o.flux), low: Float64Array.from(o.low) }, 0);
-        if (m) {
-          w.tempo = { ...m, heardSec };
-          console.log('[spotify-key] tempo', kb.uri, { bpm: mainBpm(w.tempo, kb.durSec), sig: w.tempo.sections[0]?.sig, sections: w.tempo.sections.length, heardSec });
-        }
+      const t = w.onsets ? tempoFromOnsets(w.onsets) : null;
+      if (t) {
+        w.tempo = t;
+        console.log('[spotify-key] tempo', kb.uri, { bpm: mainBpm(t, kb.durSec), sig: t.sections[0]?.sig, sections: t.sections.length, heardSec: t.heardSec });
       }
     } catch (e) {
       console.warn('[spotify-key] tempo analysis failed', e);
@@ -495,6 +502,12 @@ export function spotifyWaveformStatus(): SpotifyWaveformStatus {
 
 export function spotifyWaveformGet(uri: string): SpotifyWaveform | null {
   const w = loadWave(uri);
+  // Saved with an older detector: measure again from the saved beat curve
+  // now (only for the song being looked at, so a long list never stalls).
+  if (w && !w.tempo && w.onsets) {
+    const t = tempoFromOnsets(w.onsets);
+    if (t) { w.tempo = t; dirty.add(uri); saveSoon(); }
+  }
   if (!w) return null;
   return { binSec: BIN_SEC, durationSec: w.durationSec, peaks: w.peaks, coverage: coverage(w), key: w.key, keyMiss: w.keyMiss, beats: w.beats, tempo: w.tempo };
 }

@@ -75,7 +75,7 @@ export interface TempoMap {
 }
 
 /** Bumped when detection changes enough that saved results should be redone. */
-export const TEMPO_ALGO = 5;
+export const TEMPO_ALGO = 6;
 
 export const BPM_MIN = 40;
 export const BPM_MAX = 220;
@@ -228,7 +228,7 @@ function detectMeter(flux: Float64Array, low: Float64Array, hopSec: number, g: n
   // that still repeats strongly (a pulse also repeats at 2× its spacing,
   // so "strongest" alone would pick a slower one).
   // (The main beat itself can be the eighths when it's fast: 161 in 6/8.)
-  const cands = [3 * g, 2 * g, ...(g >= 120 ? [g] : [])].filter(e => e >= 100 && e <= 420).map(e => ({ e, v: L(fC, e) }));
+  const cands = [3 * g, 2 * g, 1.5 * g, ...(g >= 120 ? [g] : [])].filter(e => e >= 100 && e <= 420).map(e => ({ e, v: L(fC, e) }));
   const top = Math.max(0, ...cands.map(c => c.v));
   const e = top > 0 ? cands.find(c => c.v >= top * 0.8)!.e : 0;
   // Grouping is judged on both the whole sound and the low end (kick, bass).
@@ -238,7 +238,7 @@ function detectMeter(flux: Float64Array, low: Float64Array, hopSec: number, g: n
     const three = grp(e / 3) + 0.5 * grp(e / 6);
     const two = grp(e / 2) + 0.5 * grp(e / 4);
     const beat = e / 3;
-    if (three > two * 1.15 && beat >= 40 && beat <= 110) {
+    if (three > two * 1.05 && beat >= 40 && beat <= 110) {
       // Two dotted-quarter beats per bar unless four group clearly better.
       return { beatBpm: beat, sig: grp(beat / 4) > grp(beat / 2) * 1.15 ? '12/8' : '6/8' };
     }
@@ -347,12 +347,12 @@ export function analyzeOnsets(oc0: OnsetFrames, offsetSec = 0): TempoMap | null 
   for (let i = 0; i < nF; i++) place[i] = fN[i] + 2 * lN[i];
   const toSec = (frame: number) => offsetSec + frame * hopSec + lead;
 
-  // 2. Main tempo, gently preferring the middle (centre 110, wide): tuned on
-  // real recordings, where a narrow pull toward 100 picked 3/4 or 2/3 of
-  // the real tempo.
+  // 2. Main tempo, preferring worship tempos (centre 80): tuned on 27 real
+  // worship songs against MultiTracks' published tempos (24 of 27 right;
+  // the misses were two 128s read as 64, which a MultiTracks hint fixes).
   let main: { bpm: number; score: number } | null = null;
   for (let bpm = 55; bpm <= 190; bpm += 0.5) {
-    const sc = combScore(flux, 0, nF, 60 / bpm / hopSec) * Math.exp(-0.5 * Math.pow(Math.log2(bpm / 110) / 0.9, 2));
+    const sc = combScore(flux, 0, nF, 60 / bpm / hopSec) * Math.exp(-0.5 * Math.pow(Math.log2(bpm / 80) / 0.5, 2));
     if (!main || sc > main.score) main = { bpm, score: sc };
   }
   if (!main || !(main.score > 0)) return null;
@@ -480,21 +480,41 @@ export function analyzeOnsets(oc0: OnsetFrames, offsetSec = 0): TempoMap | null 
   }
 
   // 5. Refine each steady section's tempo over its whole length: the tempo
-  // (0.01 BPM steps) whose best-placed grid lands on the most hits.
+  // whose best-placed grid lands hardest on the hits, per beat. Then a round
+  // number: songs are recorded to a click at a whole (or half) BPM, and in
+  // 6/8 the eighths are a whole number. The fit is flat across a few tenths
+  // (130.1 vs 130 can't be told apart over a minute), so the round number is
+  // taken whenever its grid stays on the hits about as well.
+  const compound = subdivOf(meter.sig) > 1;
   for (const r of raw) {
     if (r.bpmEnd !== undefined || r.bF - r.aF < Math.round(10 / hopSec)) continue;
-    const fit = (lo: number, hi: number, step: number) => {
-      let best = { bpm: r.bpm, sum: -1 };
-      for (let bpm = lo; bpm <= hi + 1e-9; bpm += step) {
-        const ph = bestPhase(place, hopSec, r.aF, r.bF, bpm);
-        let sum = 0;
-        for (const x of gridFrames(r.aF + ph, r.bF, hopSec, bpm)) sum += fluxAt(place, x);
-        if (sum > best.sum) best = { bpm, sum };
-      }
-      return best.bpm;
+    const score = (bpm: number) => {
+      const ph = bestPhase(place, hopSec, r.aF, r.bF, bpm);
+      const xs = gridFrames(r.aF + ph, r.bF, hopSec, bpm);
+      return xs.length ? xs.reduce((a, x) => a + fluxAt(place, x), 0) / xs.length : 0;
     };
-    const c = fit(r.bpm * 0.97, r.bpm * 1.03, 0.1);
-    r.bpm = fit(c - 0.15, c + 0.15, 0.01);
+    const scan = (lo: number, hi: number, step: number) => {
+      const rows: { bpm: number; v: number }[] = [];
+      for (let bpm = lo; bpm <= hi + 1e-9; bpm += step) rows.push({ bpm, v: score(bpm) });
+      return rows;
+    };
+    const coarse = scan(r.bpm * 0.97, r.bpm * 1.03, 0.1);
+    const c = coarse.reduce((a, b) => (b.v > a.v ? b : a)).bpm;
+    const fine = scan(c - 0.15, c + 0.15, 0.01);
+    const top = Math.max(...fine.map(f => f.v));
+    // The middle of the near-best band, not its noisy peak.
+    const band = fine.filter(f => f.v >= top * 0.995);
+    const mid = band.length ? (band[0].bpm + band[band.length - 1].bpm) / 2 : c;
+    const spanSec = (r.bF - r.aF) * hopSec;
+    const ok = (cand: number) => {
+      if (!(cand > 0)) return false;
+      const driftSec = spanSec * Math.abs(cand - mid) / mid;   // how far its grid ends up from the fitted one
+      return driftSec < 0.035 || score(cand) >= top * 0.985;
+    };
+    const cands = compound
+      ? [Math.round(mid * 3) / 3]
+      : [Math.round(mid), Math.round(mid * 2) / 2];
+    r.bpm = cands.find(ok) ?? mid;
   }
   for (let i = 0; i < raw.length; i++) {
     if (raw[i].bpmEnd === undefined) continue;
@@ -609,3 +629,49 @@ export function joinMaps(parts: TempoMap[]): TempoMap | null {
 function round1(v: number) { return Math.round(v * 10) / 10; }
 function round2(v: number) { return Math.round(v * 100) / 100; }
 function round3(v: number) { return Math.round(v * 1000) / 1000; }
+
+// ── MultiTracks hint ──────────────────────────────────────────────────
+/** MultiTracks' published tempo for a song, as looked up (or the miss). */
+export interface MtTempoInfo {
+  /** Tempo as MultiTracks lists it (in 6/8 and 12/8: quarter notes). */
+  bpm?: number;
+  sig?: string;
+  url?: string;
+  /** Why there's none (no match, no tempo listed). */
+  miss?: string;
+  /** When it was looked up (ms). */
+  at: number;
+}
+
+/** MultiTracks' tempo in Runway's terms: 6/8 and 12/8 count dotted quarters (x 2/3). */
+export function mtHint(mt: MtTempoInfo | undefined): { bpm: number; sig: TimeSig } | null {
+  if (!mt?.bpm) return null;
+  const sig = (TIME_SIGS as string[]).includes(mt.sig ?? '') ? (mt.sig as TimeSig) : '4/4';
+  const compound = sig === '6/8' || sig === '12/8';
+  return { bpm: Math.round((compound ? mt.bpm * 2 / 3 : mt.bpm) * 1000) / 1000, sig };
+}
+
+/**
+ * The detected map lined up with MultiTracks: when what Runway heard is the
+ * published tempo or a simple relative of it (double, half, 2/3 ...), the
+ * map takes the published number exactly and its time signature. Otherwise
+ * it's left alone (a live or different version) and `matched` is false.
+ */
+export function applyMtHint(map: TempoMap | null, mt: MtTempoInfo | undefined, durSec: number): { map: TempoMap | null; matched: boolean } {
+  const hint = mtHint(mt);
+  const main = map ? mainBpm(map, durSec) : null;
+  if (!map || !hint || !main) return { map, matched: false };
+  const RATIOS = [1, 2, 0.5, 1.5, 2 / 3, 4 / 3, 0.75, 3, 1 / 3];
+  const r = RATIOS.find(x => Math.abs(main * x - hint.bpm) <= hint.bpm * 0.02);
+  if (r === undefined) return { map, matched: false };
+  const f = hint.bpm / main;
+  const per = beatsPerBar(hint.sig);
+  const sections = map.sections.map((x, i) => ({
+    ...x,
+    bpm: Math.abs(x.bpm - main) < 0.05 ? hint.bpm : clampBpm(x.bpm * f),
+    ...(x.bpmEnd !== undefined ? { bpmEnd: clampBpm(x.bpmEnd * f) } : {}),
+    sig: hint.sig,
+    ...(i === 0 ? { downbeat: (x.downbeat ?? 0) % per } : {}),
+  }));
+  return { map: { ...map, sections }, matched: true };
+}

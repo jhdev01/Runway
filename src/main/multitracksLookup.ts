@@ -9,8 +9,10 @@ import type { KeyName, MultitracksCandidate, MultitracksResult } from '../shared
 //
 // There is no public API. The site's own search box posts JSON to
 // https://api.multitracks.com/search/songs and renders the result
-// client-side; we make the same unauthenticated request. Nothing here
-// is scraped from a page or requires an account.
+// client-side; we make the same unauthenticated request. The key comes
+// from that search; the tempo and time signature come from the matched
+// song's public page (see multitracksTempo at the bottom). Nothing here
+// requires an account.
 //
 // Consequences we design around:
 //   - The endpoint is undocumented and can change without notice. Every
@@ -409,4 +411,71 @@ export async function multitracksLookup(
   }
   cache.set(cacheKey, result);
   return result;
+}
+
+// ─── Tempo + time signature from the song's page ───────────────────
+//
+// The search results carry the key but not the tempo. The song's page on
+// multitracks.com lists "Key / BPM / Time Sig" in its banner, so for the
+// matched song (same title/artist/length scoring as the key lookup) we
+// read that page once and pick those three values out of its HTML. This
+// IS reading a public page, unlike the search above: one request per
+// song, through the same polite queue, cached, and every failure comes
+// back as `reason` so detection carries on without it.
+//
+// Note: in compound time MultiTracks counts the tempo in quarter notes,
+// the way recording software does (6/8 "75" = eighths at 150). Runway
+// counts 6/8 in dotted quarters, so the renderer converts (x 2/3).
+
+export interface MultitracksTempo {
+  bpm?: number;
+  sig?: string;
+  key?: string;
+  url?: string;
+  title?: string;
+  artist?: string;
+  score?: number;
+  reason?: string;
+}
+
+const tempoCache = new Map<string, MultitracksTempo>();
+
+function pick(html: string, label: string): string | undefined {
+  const m = html.match(new RegExp(label + ':\\s*</dt>\\s*<dd[^>]*>\\s*([^<]*?)\\s*</dd>'));
+  return m ? m[1].trim() : undefined;
+}
+
+export async function multitracksTempo(artist: string, title: string, durationSec?: number): Promise<MultitracksTempo> {
+  const cacheKey = `${normalizeArtist(artist)}|${normalizeTitle(title)}|${durationSec ? Math.round(durationSec) : ''}`;
+  const hit = tempoCache.get(cacheKey);
+  if (hit) return hit;
+  const found = await multitracksLookup(artist, title, durationSec);
+  const best = found.best;
+  if (!best || !best.url.includes('/songs/')) return { reason: found.reason ?? 'No MultiTracks match' };
+  const run = requestChain.then(async (): Promise<MultitracksTempo> => {
+    const wait = LOOKUP_MIN_GAP_MS - (Date.now() - lastRequestAt);
+    if (wait > 0) await new Promise(r => setTimeout(r, wait));
+    lastRequestAt = Date.now();
+    const res = await fetch(best.url, { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+    if (!res.ok) throw new Error(`MultiTracks HTTP ${res.status}`);
+    const html = await res.text();
+    const bpm = parseFloat(pick(html, 'BPM') ?? '');
+    const sig = pick(html, 'Time Sig');
+    const out: MultitracksTempo = {
+      bpm: isFinite(bpm) && bpm > 20 && bpm < 300 ? bpm : undefined,
+      sig: sig && /^\d{1,2}\/\d{1,2}$/.test(sig) ? sig : undefined,
+      key: best.key, url: best.url, title: best.title, artist: best.artist, score: best.score,
+    };
+    if (out.bpm === undefined) out.reason = 'MultiTracks lists no tempo for this song';
+    return out;
+  });
+  requestChain = run.catch(() => undefined);
+  try {
+    const out = await run;
+    tempoCache.set(cacheKey, out);
+    return out;
+  } catch (err) {
+    console.warn('[multitracks] tempo lookup failed:', err);
+    return { reason: String(err instanceof Error ? err.message : err) };
+  }
 }

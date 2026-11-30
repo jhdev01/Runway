@@ -573,3 +573,7 @@
 .tt-main .tt-select { box-sizing: border-box; height: 36px; line-height: 34px; padding-top: 0; padding-bottom: 0; font-size: 14px; }
 .tt-main .tt-btn, .tt-main .tt-bpm-box { box-sizing: border-box; }
 .tt-main .tt-group .tt-label { line-height: 14px; }
+.tt-mt { color: var(--text-dim); }
+.tt-mt.ok { color: #6ee7b7; }
+.tt-mt-use { height: 22px; padding: 0 9px; border-radius: 6px; border: 1px solid #2f6fb0; background: rgba(0, 122, 209, 0.15); color: #9fd2ff; font: 700 11.5px var(--font-ui); cursor: pointer; }
+.tt-mt-use:hover { background: rgba(0, 122, 209, 0.3); }

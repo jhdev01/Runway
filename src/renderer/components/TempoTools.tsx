@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useAppStore } from '../state/store';
 import { formatDuration } from '../lib/format';
 import {
-  BPM_MAX, BPM_MIN, TIME_SIGS, beatsFromMap, nearestBeat, beatsPerBar, bpmAt, clampBpm, mainBpm, scaleMap, sigAt, splitAt, subdivOf, tapTempo,
+  BPM_MAX, BPM_MIN, TIME_SIGS, beatsFromMap, mtHint, nearestBeat, type MtTempoInfo, beatsPerBar, bpmAt, clampBpm, mainBpm, scaleMap, sigAt, splitAt, subdivOf, tapTempo,
   type TempoMap, type TempoSection, type TimeSig,
 } from '@shared/tempo';
 
@@ -126,6 +126,26 @@ export function BeatToggles({ bpmLabel }: { bpmLabel: string | null }) {
   );
 }
 
+// ── MultiTracks tempo, looked up once per song ─────────────────────────────
+const mtAsked = new Set<string>();
+/**
+ * Looks up MultiTracks' tempo / time signature for a song once and hands it
+ * to `save` (a miss is saved too, and asked again after two weeks).
+ */
+export function useMtTempo(current: MtTempoInfo | undefined, q: { artist: string; title: string; durSec?: number } | null, save: (mt: MtTempoInfo) => void) {
+  const saveRef = useRef(save);
+  saveRef.current = save;
+  const key = q ? `${q.artist}|${q.title}` : '';
+  useEffect(() => {
+    if (!q || !q.title || mtAsked.has(key)) return;
+    if (current && (current.bpm || Date.now() - current.at < 14 * 86400_000)) return;
+    mtAsked.add(key);
+    void window.runway.files.multitracksTempo(q.artist, q.title, q.durSec).then(r => {
+      saveRef.current(r.bpm ? { bpm: r.bpm, sig: r.sig, url: r.url, at: Date.now() } : { miss: r.reason ?? 'No MultiTracks match', at: Date.now() });
+    }).catch(() => { mtAsked.delete(key); });
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+}
+
 // ── Beat bars over the waveform ─────────────────────────────────────────────
 /**
  * Index of each beat within its bar (0 = the "1"). Bars run on across
@@ -220,7 +240,7 @@ const sectionLabel = (s: TempoSection) =>
   : `${fmtBpm(s.bpm)} → ${fmtBpm(s.bpmEnd)} · ${s.bpmEnd < s.bpm ? 'slows down' : 'speeds up'}`)
   + (s.sig && s.sig !== '4/4' ? ` · ${s.sig}` : '');
 
-export function TempoPanel({ durSec, detected, value, onChange, playheadSec, analyzing }: {
+export function TempoPanel({ durSec, detected, value, onChange, playheadSec, analyzing, mt, mtMatched }: {
   durSec: number;
   /** What Runway heard (null = nothing yet). */
   detected: TempoMap | null;
@@ -229,6 +249,10 @@ export function TempoPanel({ durSec, detected, value, onChange, playheadSec, ana
   onChange: (m: TempoMap | undefined) => void;
   playheadSec: number | null;
   analyzing?: boolean;
+  /** MultiTracks' published tempo, if looked up. */
+  mt?: MtTempoInfo;
+  /** Whether what Runway heard agreed with it (and took its number). */
+  mtMatched?: boolean;
 }) {
   const map = value ?? detected;
   const sections = useMemo(() => (map ? map.sections.slice().sort((a, b) => a.startSec - b.startSec) : []), [map]);
@@ -439,6 +463,14 @@ export function TempoPanel({ durSec, detected, value, onChange, playheadSec, ana
             ? <>Runway heard {fmtBpm(heard ?? cur.bpm)} BPM{heardSig}{changes ? ` · ${detected.sections.length - 1} tempo change${detected.sections.length === 2 ? '' : 's'}` : ''}{(detected.confidence ?? 1) < 0.35 ? ' · the beat isn’t very clear' : ''}</>
             : null}
         {subdivOf(curSig) > 1 && <> · one beat = three eighths ({fmtBpm(cur.bpm * 3)} in eighths)</>}
+        {mt?.bpm && (mtMatched && !value
+          ? <> · <span className="tt-mt ok" title={mt.url}>matches MultiTracks ({fmtBpm(mt.bpm)}{mt.sig && mt.sig !== '4/4' ? ` · ${mt.sig}` : ''})</span></>
+          : <> · <span className="tt-mt" title={mt.url}>MultiTracks: {fmtBpm(mt.bpm)}{mt.sig ? ` · ${mt.sig}` : ''}</span>
+            {' '}<button type="button" className="tt-mt-use" onClick={() => {
+              const h = mtHint(mt);
+              if (!h) return;
+              onChange({ sections: [{ startSec: (detected ?? map).sections[0]?.startSec ?? 0, bpm: h.bpm, sig: h.sig }] });
+            }} title={mt.sig === '6/8' || mt.sig === '12/8' ? `Use it (${fmtBpm(mtHint(mt)?.bpm ?? 0)} per dotted quarter)` : 'Use this tempo'}>Use</button></>)}
         {tapNote && <span className="tt-note"> · {tapNote}</span>}
       </div>
     </div>
