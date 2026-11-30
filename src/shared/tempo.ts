@@ -75,7 +75,7 @@ export interface TempoMap {
 }
 
 /** Bumped when detection changes enough that saved results should be redone. */
-export const TEMPO_ALGO = 4;
+export const TEMPO_ALGO = 5;
 
 export const BPM_MIN = 40;
 export const BPM_MAX = 220;
@@ -319,8 +319,20 @@ const median = (xs: number[]) => {
  */
 export function analyzeTempoMap(samples: Float32Array, rate: number, offsetSec = 0): TempoMap | null {
   const oc0 = onsetCurve(samples, rate);
-  if (!oc0) return null;
+  return oc0 ? analyzeOnsets(oc0, offsetSec) : null;
+}
+
+/** An onset curve (see beats.ts onsetCurve): frames `hopSec` apart, `lead` seconds late. */
+export interface OnsetFrames { flux: Float64Array; low: Float64Array; hopSec: number; lead: number }
+
+/**
+ * The tempo map from an onset curve whose frame 0 is at `offsetSec` in the
+ * song. Frames that weren't heard can be 0 (Spotify songs build one curve
+ * over every time they're played).
+ */
+export function analyzeOnsets(oc0: OnsetFrames, offsetSec = 0): TempoMap | null {
   const { hopSec, lead } = oc0;
+  if (oc0.flux.length * hopSec < 6) return null;
   // Only what stands out from the moment around it: real music never goes
   // quiet between hits, and without this every tempo scored about the same
   // (the steady part swamped the comb), so 118 could come out 88.5.

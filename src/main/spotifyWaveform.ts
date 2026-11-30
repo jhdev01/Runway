@@ -17,8 +17,8 @@ import * as path from 'path';
 import { osa, num } from './spotifyTimingTest';
 import type { KeyName, SpotifyKeyGuess, SpotifyKeyMiss, SpotifyWaveform, SpotifyWaveformStatus } from '../shared/types';
 import { detectKey, extractKeyFeatures, scoreKeyFeatures } from '../shared/keyDetect';
-import { analyzeBeats, type BeatInfo } from '../shared/beats';
-import { analyzeTempoMap, mainBpm, TEMPO_ALGO, type TempoMap } from '../shared/tempo';
+import { analyzeBeats, onsetCurve, type BeatInfo } from '../shared/beats';
+import { analyzeOnsets, mainBpm, TEMPO_ALGO, type TempoMap } from '../shared/tempo';
 import { profileOf, noteMapOf } from '../shared/keyLearn';
 
 const BIN_SEC = 0.1;            // one waveform column per 0.1 s of song
@@ -30,7 +30,14 @@ const IDLE_STOP_MS = 20_000;    // stop listening after Spotify is idle this lon
 const SAVE_DEBOUNCE_MS = 3000;
 
 interface Anchor { uri: string; posSec: number; at: number; volume: number; playing: boolean; durSec: number }
-interface Wave { durationSec: number; peaks: number[]; key?: SpotifyKeyGuess; keyMiss?: SpotifyKeyMiss; beats?: BeatInfo; tempo?: TempoMap } // peaks: 0…1, -1 = not heard yet
+/**
+ * Everything heard of a song's beat so far, across every time it played:
+ * the onset curve (see beats.ts) at song time, with which frames were heard.
+ * The tempo is worked out from all of it, so a later listen to one part of
+ * the song adds to what's known instead of replacing it.
+ */
+interface Onsets { hopSec: number; lead: number; flux: Float32Array; low: Float32Array; heard: Uint8Array }
+interface Wave { durationSec: number; peaks: number[]; key?: SpotifyKeyGuess; keyMiss?: SpotifyKeyMiss; beats?: BeatInfo; tempo?: TempoMap; onsets?: Onsets } // peaks: 0…1, -1 = not heard yet
 
 // ── Key detection ─────────────────────────────────────────────────────
 // While a song plays, its sound (low-rate mono from the helper) is kept in
@@ -77,6 +84,24 @@ function helperPath(): string {
     : path.join(app.getAppPath(), 'build', 'native', 'runway-spotify-levels');
 }
 
+interface SavedOnsets { hopSec: number; lead: number; flux: string; low: string; heard: string }
+const b64 = (a: ArrayBufferView) => Buffer.from(a.buffer, a.byteOffset, a.byteLength).toString('base64');
+function onsetsTo(o: Onsets | undefined): SavedOnsets | undefined {
+  return o ? { hopSec: o.hopSec, lead: o.lead, flux: b64(o.flux), low: b64(o.low), heard: b64(o.heard) } : undefined;
+}
+function onsetsFrom(r: unknown): Onsets | undefined {
+  try {
+    const o = r as SavedOnsets | undefined;
+    if (!o || !(o.hopSec > 0) || typeof o.flux !== 'string') return undefined;
+    const f32 = (s: string) => { const b = Buffer.from(s, 'base64'); return new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); };
+    const flux = f32(o.flux), low = f32(o.low);
+    const hb = Buffer.from(o.heard, 'base64');
+    const heard = new Uint8Array(hb.buffer.slice(hb.byteOffset, hb.byteOffset + hb.byteLength));
+    if (flux.length !== low.length || flux.length !== heard.length) return undefined;
+    return { hopSec: o.hopSec, lead: o.lead ?? 0, flux, low, heard };
+  } catch { return undefined; }
+}
+
 function loadWave(uri: string): Wave | null {
   const cached = waves.get(uri);
   if (cached) return cached;
@@ -84,11 +109,12 @@ function loadWave(uri: string): Wave | null {
   const id = idOf(uri);
   if (!id) return null;
   try {
-    const raw = JSON.parse(fs.readFileSync(path.join(dir(), `${id}.json`), 'utf8')) as { durationSec?: number; peaks?: number[]; key?: SpotifyKeyGuess; keyMiss?: SpotifyKeyMiss; beats?: BeatInfo; tempo?: TempoMap };
+    const raw = JSON.parse(fs.readFileSync(path.join(dir(), `${id}.json`), 'utf8')) as { durationSec?: number; peaks?: number[]; key?: SpotifyKeyGuess; keyMiss?: SpotifyKeyMiss; beats?: BeatInfo; tempo?: TempoMap; onsets?: SavedOnsets };
     if (typeof raw.durationSec === 'number' && Array.isArray(raw.peaks)) {
       const w: Wave = { durationSec: raw.durationSec, peaks: raw.peaks.map(v => (v < 0 ? -1 : v / 1000)), key: raw.key, keyMiss: raw.keyMiss, beats: raw.beats,
         // Tempos from an older detector are dropped and measured again.
-        tempo: raw.tempo?.v === TEMPO_ALGO ? raw.tempo : undefined };
+        tempo: raw.tempo?.v === TEMPO_ALGO ? raw.tempo : undefined,
+        onsets: onsetsFrom(raw.onsets) };
       waves.set(uri, w);
       return w;
     }
@@ -105,7 +131,7 @@ function saveNow(): void {
     const w = waves.get(uri);
     const id = idOf(uri);
     if (!w || !id) continue;
-    const body = JSON.stringify({ v: 1, binSec: BIN_SEC, durationSec: w.durationSec, key: w.key, keyMiss: w.keyMiss, beats: w.beats, tempo: w.tempo, peaks: w.peaks.map(v => (v < 0 ? -1 : Math.round(v * 1000))) });
+    const body = JSON.stringify({ v: 1, binSec: BIN_SEC, durationSec: w.durationSec, key: w.key, keyMiss: w.keyMiss, beats: w.beats, tempo: w.tempo, onsets: onsetsTo(w.onsets), peaks: w.peaks.map(v => (v < 0 ? -1 : Math.round(v * 1000))) });
     try { fs.writeFileSync(path.join(dir(), `${id}.json`), body); } catch { /* disk full etc.: try next time */ }
   }
   dirty.clear();
@@ -264,19 +290,39 @@ function finishKey(): void {
     } catch (e) {
       console.warn('[spotify-key] beat analysis failed', e);
     }
-    // Tempo over the whole song (with tempo changes): everything heard,
-    // in place on one timeline (silence where it wasn't heard), measured in
-    // one go. Measuring each stretch on its own and joining them made short
-    // stretches guess wrong.
+    // Tempo over the whole song (with tempo changes): this listen's beat
+    // curve is added to everything heard before (each stretch in its place),
+    // and the tempo is worked out from all of it.
     try {
-      const first = full[0], last = full[full.length - 1];
-      const whole = new Float32Array((last - first + 1) * kb.rate);
-      for (const sec of full) whole.set(kb.slots.get(sec)!.data, (sec - first) * kb.rate);
-      const m = full.length >= 20 ? analyzeTempoMap(whole, kb.rate, first) : null;
-      const t = m ? { ...m, heardSec: full.length } : null;
-      if (t && (!w.tempo || w.tempo.v !== TEMPO_ALGO || (t.heardSec ?? 0) >= (w.tempo.heardSec ?? 0))) {
-        w.tempo = t;
-        console.log('[spotify-key] tempo', kb.uri, { bpm: mainBpm(t, kb.durSec), sections: t.sections.length, heardSec: t.heardSec });
+      const runs: number[][] = [];
+      for (const sec of full) {
+        const lastRun = runs[runs.length - 1];
+        if (lastRun && lastRun[lastRun.length - 1] === sec - 1) lastRun.push(sec); else runs.push([sec]);
+      }
+      for (const r of runs.filter(x => x.length >= 8)) {
+        const oc = onsetCurve(joinSlots(r, kb.slots, kb.rate), kb.rate);
+        if (!oc) continue;
+        const nAll = Math.ceil(kb.durSec / oc.hopSec) + 1;
+        if (!w.onsets || Math.abs(w.onsets.hopSec - oc.hopSec) > 1e-6 || w.onsets.flux.length !== nAll) {
+          w.onsets = { hopSec: oc.hopSec, lead: oc.lead, flux: new Float32Array(nAll), low: new Float32Array(nAll), heard: new Uint8Array(nAll) };
+        }
+        const o = w.onsets;
+        const f0 = Math.round(r[0] / oc.hopSec);
+        // The first second of each stretch is the curve settling in: skipped.
+        for (let i = Math.round(1 / oc.hopSec); i < oc.flux.length; i++) {
+          const k = f0 + i;
+          if (k < 0 || k >= nAll) continue;
+          o.flux[k] = oc.flux[i]; o.low[k] = oc.low[i]; o.heard[k] = 1;
+        }
+      }
+      const o = w.onsets;
+      const heardSec = o ? Math.round(o.heard.reduce((x, y) => x + y, 0) * o.hopSec) : 0;
+      if (o && heardSec >= 20) {
+        const m = analyzeOnsets({ hopSec: o.hopSec, lead: o.lead, flux: Float64Array.from(o.flux), low: Float64Array.from(o.low) }, 0);
+        if (m) {
+          w.tempo = { ...m, heardSec };
+          console.log('[spotify-key] tempo', kb.uri, { bpm: mainBpm(w.tempo, kb.durSec), sig: w.tempo.sections[0]?.sig, sections: w.tempo.sections.length, heardSec });
+        }
       }
     } catch (e) {
       console.warn('[spotify-key] tempo analysis failed', e);
