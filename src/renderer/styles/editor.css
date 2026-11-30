@@ -587,3 +587,9 @@
 .tt-align-anchor span { position: absolute; bottom: 4px; left: 4px; font: 700 10px var(--font-ui); color: #fbbf24; text-transform: uppercase; letter-spacing: 0.06em; }
 .tt-align-btn.on { background: #007ad1; border-color: #007ad1; color: #fff; }
 .tt-align-zoom { margin-left: 8px; color: #8fb3d6; font-weight: 500; }
+
+/* Tempo lock */
+.tt-lockable { display: contents; border: 0; margin: 0; padding: 0; min-width: 0; }
+.tt-panel.locked .tt-lockable .tt-btn, .tt-panel.locked .tt-lockable .tt-chip, .tt-panel.locked .tt-lockable .tt-bpm-box, .tt-panel.locked .tt-lockable .tt-select, .tt-panel.locked .tt-lockable .tt-duo { opacity: 0.45; }
+.tt-lock.on { background: rgba(251, 191, 36, 0.14); border-color: rgba(251, 191, 36, 0.6); color: #fcd34d; }
+.tt-panel.locked .tt-lockable button:disabled { opacity: 0.45; }

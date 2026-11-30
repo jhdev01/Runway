@@ -353,9 +353,18 @@ export function TempoPanel({ durSec, detected, value, onChange, playheadSec, ana
     const k = next.sections.findIndex(s => Math.abs(s.startSec - playheadSec) < 60 / bpmAt(map, playheadSec, durSec));
     if (k >= 0) setSel(k);
   };
+  const locked = !!value?.locked;
+  const toggleLock = () => {
+    // Locking keeps exactly what's shown, even if Runway found it by itself:
+    // it becomes your tempo, and nothing (later listening included) changes it.
+    const base = value ?? detected ?? map;
+    if (!locked) setAlignMode(false);
+    onChange({ sections: base.sections.map(x => ({ ...x })), ...(locked ? {} : { locked: true }) });
+  };
   return (
-    <div className="tt-panel">
+    <div className={`tt-panel ${locked ? 'locked' : ''}`}>
       <div className="tt-main">
+      <fieldset className="tt-lockable" disabled={locked}>
         <div className="tt-group">
           <span className="tt-label">Tempo{part ? <em> · {part}</em> : null}</span>
           <div className="tt-ctrl">
@@ -426,8 +435,19 @@ export function TempoPanel({ durSec, detected, value, onChange, playheadSec, ana
             {value && <button type="button" className="tt-btn ghost" onClick={() => { onChange(undefined); setSel(0); }} title="Back to what Runway heard">Reset</button>}
           </div>
         </div>
+      </fieldset>
+        <div className="tt-group">
+          <span className="tt-label">&nbsp;</span>
+          <div className="tt-ctrl">
+            <button
+              type="button" className={`tt-btn tt-lock ${locked ? 'on' : ''}`} onClick={toggleLock}
+              title={locked ? 'Unlock to change the tempo again' : 'Lock this tempo and beat grid: nothing changes it (not even what Runway hears later) until you unlock it'}
+            >{locked ? '🔒 Locked' : '🔓 Lock'}</button>
+          </div>
+        </div>
       </div>
 
+      <fieldset className="tt-lockable" disabled={locked}>
       {cur.bpmEnd !== undefined && (
         <div className="tt-row tt-ramp-row">
           <span className="tt-label">{cur.bpmEnd < cur.bpm ? 'Slows down to' : 'Speeds up to'}</span>
@@ -471,15 +491,17 @@ export function TempoPanel({ durSec, detected, value, onChange, playheadSec, ana
         </div>
       )}
 
+      </fieldset>
+
       <div className="tt-status">
         <span className={`tt-dot ${value ? 'yours' : detected ? 'heard' : ''}`} />
         {value
-          ? <>Your tempo (Runway won’t change it){heard ? <> · Runway heard {fmtBpm(heard)}{heardSig}{differs ? ' (Reset to use it)' : ''}</> : null}</>
+          ? <>{locked ? 'Locked' : 'Your tempo (Runway won’t change it)'}{heard ? <> · Runway heard {fmtBpm(heard)}{heardSig}{differs ? ' (Reset to use it)' : ''}</> : null}</>
           : detected
             ? <>Runway heard {fmtBpm(heard ?? cur.bpm)} BPM{heardSig}{changes ? ` · ${detected.sections.length - 1} tempo change${detected.sections.length === 2 ? '' : 's'}` : ''}{(detected.confidence ?? 1) < 0.35 ? ' · the beat isn’t very clear' : ''}</>
             : null}
         {subdivOf(curSig) > 1 && <> · one beat = three eighths ({fmtBpm(cur.bpm * 3)} in eighths)</>}
-        {mt?.bpm && (() => {
+        {mt?.bpm && !locked && (() => {
           const src = mt.source === 'getsongbpm' ? 'GetSongBPM' : 'MultiTracks';
           const sigTxt = mt.sig && mt.sig !== '4/4' ? ` · ${mt.sig}` : '';
           const link = <a className="tt-mt-link" href={mt.url ?? (src === 'GetSongBPM' ? 'https://getsongbpm.com' : 'https://www.multitracks.com')} target="_blank" rel="noreferrer">{src}</a>;

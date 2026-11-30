@@ -74,6 +74,8 @@ export interface TempoMap {
   v?: number;
   /** Detected with a published tempo (MultiTracks) that the audio agreed with. */
   hinted?: boolean;
+  /** Locked by the operator: nothing changes it until it's unlocked. */
+  locked?: boolean;
 }
 
 /** Bumped when detection changes enough that saved results should be redone. */
