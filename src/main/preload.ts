@@ -161,7 +161,7 @@ contextBridge.exposeInMainWorld('runway', {
     fetchArt: (url: string) => ipcRenderer.invoke(IPC.SPOTIFY_FETCH_ART, url),
     waveformEnable: (on: boolean) => ipcRenderer.invoke(IPC.SPOTIFY_WAVEFORM_ENABLE, on),
     waveformStatus: () => ipcRenderer.invoke(IPC.SPOTIFY_WAVEFORM_STATUS),
-    waveform: (uri: string) => ipcRenderer.invoke(IPC.SPOTIFY_WAVEFORM_GET, uri),
+    waveform: (uri: string, hint?: { bpm: number; sig: string } | null) => ipcRenderer.invoke(IPC.SPOTIFY_WAVEFORM_GET, uri, hint ?? null),
     waveformCoverage: (uris: string[], edgesSec?: number) => ipcRenderer.invoke(IPC.SPOTIFY_WAVEFORM_COVERAGE, uris, edgesSec),
     waveformKeys: (uris: string[]) => ipcRenderer.invoke(IPC.SPOTIFY_WAVEFORM_KEYS, uris),
     waveformTempos: (uris: string[]) => ipcRenderer.invoke(IPC.SPOTIFY_WAVEFORM_TEMPOS, uris),

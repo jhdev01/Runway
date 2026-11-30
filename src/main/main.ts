@@ -966,7 +966,12 @@ function registerIpcHandlers() {
   ipcMain.handle(IPC.SPOTIFY_FETCH_ART, async (_e, url: string) => (typeof url === 'string' ? spotifyFetchArt(url) : { ok: false, reason: 'Bad URL.' }));
   ipcMain.handle(IPC.SPOTIFY_WAVEFORM_ENABLE, async (_e, on: unknown) => spotifyWaveformEnable(on === true));
   ipcMain.handle(IPC.SPOTIFY_WAVEFORM_STATUS, async () => spotifyWaveformStatus());
-  ipcMain.handle(IPC.SPOTIFY_WAVEFORM_GET, async (_e, uri: unknown) => (typeof uri === 'string' ? spotifyWaveformGet(uri) : null));
+  ipcMain.handle(IPC.SPOTIFY_WAVEFORM_GET, async (_e, uri: unknown, hint: unknown) => {
+    if (typeof uri !== 'string') return null;
+    const h = hint as { bpm?: unknown; sig?: unknown } | null | undefined;
+    const ok = h && typeof h.bpm === 'number' && h.bpm > 20 && h.bpm < 300 && typeof h.sig === 'string';
+    return spotifyWaveformGet(uri, ok ? { bpm: h.bpm as number, sig: h.sig as never } : null);
+  });
   ipcMain.handle(IPC.SPOTIFY_WAVEFORM_COVERAGE, async (_e, uris: unknown, edgesSec: unknown) => (Array.isArray(uris) ? spotifyWaveformCoverage(uris as string[], typeof edgesSec === 'number' ? edgesSec : undefined) : {}));
   ipcMain.handle(IPC.STORE_OPEN, async (_e, url: unknown) => (typeof url === 'string' ? openStoreLink(url) : false));
   ipcMain.handle(IPC.APPLE_STORE_LOOKUP, async (_e, q: unknown) => {

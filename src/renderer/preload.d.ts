@@ -101,7 +101,7 @@ declare global {
         fetchArt: (url: string) => Promise<{ ok: boolean; dataUrl?: string; reason?: string }>;
         waveformEnable: (on: boolean) => Promise<SpotifyWaveformStatus>;
         waveformStatus: () => Promise<SpotifyWaveformStatus>;
-        waveform: (uri: string) => Promise<SpotifyWaveform | null>;
+        waveform: (uri: string, hint?: { bpm: number; sig: string } | null) => Promise<SpotifyWaveform | null>;
         /** With `edgesSec`: coverage of just the first and last `edgesSec` seconds. */
         waveformCoverage: (uris: string[], edgesSec?: number) => Promise<Record<string, number>>;
         /** Keys Runway detected by listening, for songs it has heard. */

@@ -13,7 +13,7 @@ import {
 } from '@shared/landLearn';
 import { decodeMono, DECODE_RATE } from './keyAnalysis';
 import { analyzeBeats, type BeatInfo } from '@shared/beats';
-import { analyzeTempoMap, nearestBeat, type TempoMap } from '@shared/tempo';
+import { analyzeTempoMap, nearestBeat, type TempoHint, type TempoMap } from '@shared/tempo';
 
 // ── Envelopes + beats (cached for the session) ───────────────────────
 const envCache = new Map<string, Envelope>();
@@ -62,10 +62,10 @@ function monoLow(buf: AudioBuffer): { mono: Float32Array; rate: number } {
 
 const tempoCache = new Map<string, TempoMap | null>();
 /** The whole song's tempo map from an already-decoded buffer (cached per `key`). */
-export function bufferTempo(buf: AudioBuffer, key: string): TempoMap | null {
+export function bufferTempo(buf: AudioBuffer, key: string, hint?: TempoHint | null): TempoMap | null {
   if (tempoCache.has(key)) return tempoCache.get(key) ?? null;
   let m: TempoMap | null = null;
-  try { const { mono, rate } = monoLow(buf); m = analyzeTempoMap(mono, rate, 0); } catch { m = null; }
+  try { const { mono, rate } = monoLow(buf); m = analyzeTempoMap(mono, rate, 0, hint); } catch { m = null; }
   tempoCache.set(key, m);
   return m;
 }

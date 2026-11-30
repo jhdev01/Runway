@@ -18,7 +18,7 @@ import { osa, num } from './spotifyTimingTest';
 import type { KeyName, SpotifyKeyGuess, SpotifyKeyMiss, SpotifyWaveform, SpotifyWaveformStatus } from '../shared/types';
 import { detectKey, extractKeyFeatures, scoreKeyFeatures } from '../shared/keyDetect';
 import { analyzeBeats, onsetCurve, type BeatInfo } from '../shared/beats';
-import { analyzeOnsets, mainBpm, TEMPO_ALGO, type TempoMap } from '../shared/tempo';
+import { analyzeOnsets, mainBpm, TEMPO_ALGO, type TempoHint, type TempoMap } from '../shared/tempo';
 import { profileOf, noteMapOf } from '../shared/keyLearn';
 
 const BIN_SEC = 0.1;            // one waveform column per 0.1 s of song
@@ -37,7 +37,7 @@ interface Anchor { uri: string; posSec: number; at: number; volume: number; play
  * the song adds to what's known instead of replacing it.
  */
 interface Onsets { hopSec: number; lead: number; flux: Float32Array; low: Float32Array; heard: Uint8Array }
-interface Wave { durationSec: number; peaks: number[]; key?: SpotifyKeyGuess; keyMiss?: SpotifyKeyMiss; beats?: BeatInfo; tempo?: TempoMap; onsets?: Onsets } // peaks: 0…1, -1 = not heard yet
+interface Wave { durationSec: number; peaks: number[]; key?: SpotifyKeyGuess; keyMiss?: SpotifyKeyMiss; beats?: BeatInfo; tempo?: TempoMap; onsets?: Onsets; hint?: TempoHint } // peaks: 0…1, -1 = not heard yet
 
 // ── Key detection ─────────────────────────────────────────────────────
 // While a song plays, its sound (low-rate mono from the helper) is kept in
@@ -103,11 +103,11 @@ function onsetsFrom(r: unknown): Onsets | undefined {
 }
 
 /** The tempo from everything heard of a song (needs 20 s or more). */
-function tempoFromOnsets(o: Onsets): TempoMap | null {
+function tempoFromOnsets(o: Onsets, hint?: TempoHint): TempoMap | null {
   const heardSec = Math.round(o.heard.reduce((x, y) => x + y, 0) * o.hopSec);
   if (heardSec < 20) return null;
   try {
-    const m = analyzeOnsets({ hopSec: o.hopSec, lead: o.lead, flux: Float64Array.from(o.flux), low: Float64Array.from(o.low) }, 0);
+    const m = analyzeOnsets({ hopSec: o.hopSec, lead: o.lead, flux: Float64Array.from(o.flux), low: Float64Array.from(o.low) }, 0, hint);
     return m ? { ...m, heardSec } : null;
   } catch { return null; }
 }
@@ -119,12 +119,13 @@ function loadWave(uri: string): Wave | null {
   const id = idOf(uri);
   if (!id) return null;
   try {
-    const raw = JSON.parse(fs.readFileSync(path.join(dir(), `${id}.json`), 'utf8')) as { durationSec?: number; peaks?: number[]; key?: SpotifyKeyGuess; keyMiss?: SpotifyKeyMiss; beats?: BeatInfo; tempo?: TempoMap; onsets?: SavedOnsets };
+    const raw = JSON.parse(fs.readFileSync(path.join(dir(), `${id}.json`), 'utf8')) as { durationSec?: number; peaks?: number[]; key?: SpotifyKeyGuess; keyMiss?: SpotifyKeyMiss; beats?: BeatInfo; tempo?: TempoMap; onsets?: SavedOnsets; hint?: TempoHint };
     if (typeof raw.durationSec === 'number' && Array.isArray(raw.peaks)) {
       const w: Wave = { durationSec: raw.durationSec, peaks: raw.peaks.map(v => (v < 0 ? -1 : v / 1000)), key: raw.key, keyMiss: raw.keyMiss, beats: raw.beats,
         // Tempos from an older detector are dropped and measured again.
         tempo: raw.tempo?.v === TEMPO_ALGO ? raw.tempo : undefined,
-        onsets: onsetsFrom(raw.onsets) };
+        onsets: onsetsFrom(raw.onsets),
+        hint: raw.hint && raw.hint.bpm > 0 ? raw.hint : undefined };
 
       waves.set(uri, w);
       return w;
@@ -142,7 +143,7 @@ function saveNow(): void {
     const w = waves.get(uri);
     const id = idOf(uri);
     if (!w || !id) continue;
-    const body = JSON.stringify({ v: 1, binSec: BIN_SEC, durationSec: w.durationSec, key: w.key, keyMiss: w.keyMiss, beats: w.beats, tempo: w.tempo, onsets: onsetsTo(w.onsets), peaks: w.peaks.map(v => (v < 0 ? -1 : Math.round(v * 1000))) });
+    const body = JSON.stringify({ v: 1, binSec: BIN_SEC, durationSec: w.durationSec, key: w.key, keyMiss: w.keyMiss, beats: w.beats, tempo: w.tempo, onsets: onsetsTo(w.onsets), hint: w.hint, peaks: w.peaks.map(v => (v < 0 ? -1 : Math.round(v * 1000))) });
     try { fs.writeFileSync(path.join(dir(), `${id}.json`), body); } catch { /* disk full etc.: try next time */ }
   }
   dirty.clear();
@@ -326,7 +327,7 @@ function finishKey(): void {
           o.flux[k] = oc.flux[i]; o.low[k] = oc.low[i]; o.heard[k] = 1;
         }
       }
-      const t = w.onsets ? tempoFromOnsets(w.onsets) : null;
+      const t = w.onsets ? tempoFromOnsets(w.onsets, w.hint) : null;
       if (t) {
         w.tempo = t;
         console.log('[spotify-key] tempo', kb.uri, { bpm: mainBpm(t, kb.durSec), sig: t.sections[0]?.sig, sections: t.sections.length, heardSec: t.heardSec });
@@ -500,15 +501,19 @@ export function spotifyWaveformStatus(): SpotifyWaveformStatus {
   return { enabled, tap: tapState, reason: tapReason };
 }
 
-export function spotifyWaveformGet(uri: string): SpotifyWaveform | null {
+export function spotifyWaveformGet(uri: string, hint?: TempoHint | null): SpotifyWaveform | null {
   const w = loadWave(uri);
-  // Saved with an older detector: measure again from the saved beat curve
-  // now (only for the song being looked at, so a long list never stalls).
-  if (w && !w.tempo && w.onsets) {
-    const t = tempoFromOnsets(w.onsets);
+  if (!w) return null;
+  // A published tempo (MultiTracks) for this song: kept with the waveform so
+  // later listens use it too. A new or changed one means measuring again.
+  const hintChanged = hint && hint.bpm > 0 && (!w.hint || w.hint.bpm !== hint.bpm || w.hint.sig !== hint.sig);
+  if (hintChanged) { w.hint = { bpm: hint.bpm, sig: hint.sig }; w.tempo = undefined; dirty.add(uri); saveSoon(); }
+  // No current tempo (new detector, new hint): measure again from the saved
+  // beat curve now, for the song being looked at.
+  if (!w.tempo && w.onsets) {
+    const t = tempoFromOnsets(w.onsets, w.hint);
     if (t) { w.tempo = t; dirty.add(uri); saveSoon(); }
   }
-  if (!w) return null;
   return { binSec: BIN_SEC, durationSec: w.durationSec, peaks: w.peaks, coverage: coverage(w), key: w.key, keyMiss: w.keyMiss, beats: w.beats, tempo: w.tempo };
 }
 
@@ -526,10 +531,33 @@ export function spotifyWaveformTempos(uris: string[]): Record<string, number> {
   for (const u of uris.slice(0, 2000)) {
     if (typeof u !== 'string') continue;
     const w = loadWave(u);
-    const b = mainBpm(w?.tempo, w?.durationSec) ?? (w?.beats?.bpm || null);
+    if (!w) continue;
+    // Out of date (new detector): measured again in the background, one at
+    // a time; the old number isn't shown as if it were current.
+    if (!w.tempo && w.onsets) { queueRetempo(u); continue; }
+    const b = mainBpm(w.tempo, w.durationSec);
     if (b) res[u] = b;
   }
   return res;
+}
+
+const retempoQueue: string[] = [];
+let retempoTimer: NodeJS.Timeout | null = null;
+function queueRetempo(uri: string): void {
+  if (!retempoQueue.includes(uri)) retempoQueue.push(uri);
+  if (retempoTimer) return;
+  const step = () => {
+    retempoTimer = null;
+    const u = retempoQueue.shift();
+    if (!u) return;
+    const w = loadWave(u);
+    if (w && !w.tempo && w.onsets) {
+      const t = tempoFromOnsets(w.onsets, w.hint);
+      if (t) { w.tempo = t; dirty.add(u); saveSoon(); }
+    }
+    if (retempoQueue.length) retempoTimer = setTimeout(step, 250);
+  };
+  retempoTimer = setTimeout(step, 250);
 }
 
 /** Detected keys (from what Runway heard) for these songs. */

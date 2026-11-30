@@ -11,7 +11,7 @@ import { InfoTip } from './InfoTip';
 import { EditSuggestions, SuggestionMarkers } from './EditSuggestions';
 import { addApplied, stillApplied, suggestEdits, type EditSuggestion } from '../lib/landLearning';
 import { BeatOverlay, BeatToggles, TempoPanel, bpmLabelOf, useBeats, useMetronome, useMtTempo, useSnap, useTempoPrefs } from './TempoTools';
-import { applyMtHint } from '@shared/tempo';
+import { mtHint } from '@shared/tempo';
 
 const HEIGHT = 150;
 const ZOOM_MAX_X = 64;
@@ -55,6 +55,8 @@ export function SpotifyWaveformView({ track, edit, onChange, full = false, showN
   /** Show the song's note map under the waveform (same zoom / scroll). */
   showNotes?: boolean;
 }) {
+  const editRef = useRef(edit);
+  editRef.current = edit;
   const dur = track.durationMs / 1000;
   const waveformsOn = useAppStore(s => !!s.config.spotify?.waveforms);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -107,13 +109,11 @@ export function SpotifyWaveformView({ track, edit, onChange, full = false, showN
   const heardTempo = useMemo(() => wave?.tempo
     ?? (wave?.beats && wave.beats.beats.length > 1 ? { sections: [{ startSec: wave.beats.beats[0], bpm: wave.beats.bpm }], confidence: wave.beats.confidence } : null),
   [wave?.tempo, wave?.beats]);
-  // MultiTracks' published tempo: looked up once, saved with the song's edits.
-  const editRef = useRef(edit);
-  editRef.current = edit;
-  useMtTempo(edit.mtTempo, track.title ? { artist: track.artist, title: track.title, durSec: dur } : null,
+  // MultiTracks' published tempo: looked up once (in the full editor),
+  // saved with the song's edits, and handed to the detector as a hint.
+  useMtTempo(edit.mtTempo, full && track.title ? { artist: track.artist, title: track.title, durSec: dur } : null,
     mt => onChange({ ...editRef.current, mtTempo: mt }));
-  const hinted = useMemo(() => applyMtHint(heardTempo, edit.mtTempo, dur), [heardTempo, edit.mtTempo, dur]);
-  const tempoMap = edit.tempoMap ?? hinted.map;
+  const tempoMap = edit.tempoMap ?? heardTempo;
   const { beats, nums, subs } = useBeats(tempoMap, dur);
   const snapLand = useSnap(beats, nums);
   // What the suggested 0:00 lands on: bars or beats, per the Snap setting.
@@ -193,7 +193,7 @@ export function SpotifyWaveformView({ track, edit, onChange, full = false, showN
         const t = Date.now();
         if (t - lastWave > (onThis && st.playerState === 'playing' ? 1000 : 10_000)) {
           lastWave = t;
-          const w = await window.runway.spotify.waveform(track.uri);
+          const w = await window.runway.spotify.waveform(track.uri, mtHint(editRef.current.mtTempo));
           if (alive) setWave(w);
         }
       } catch { /* Spotify closed: try again */ }
@@ -563,13 +563,13 @@ export function SpotifyWaveformView({ track, edit, onChange, full = false, showN
       {full && (
         <TempoPanel
           durSec={dur}
-          detected={hinted.map}
+          detected={heardTempo}
           value={edit.tempoMap}
           onChange={m => onChange({ ...edit, tempoMap: m })}
           playheadSec={playhead}
           analyzing={false}
           mt={edit.mtTempo}
-          mtMatched={hinted.matched}
+          mtMatched={!!heardTempo?.hinted}
         />
       )}
       {suggestion && full && (

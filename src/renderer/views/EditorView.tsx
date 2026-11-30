@@ -15,7 +15,7 @@ import { EditSuggestions, SuggestionMarkers } from '../components/EditSuggestion
 import { addApplied, bufferBeats, bufferEnvelope, bufferTempo, removeTrackSuggestions, stillApplied, suggestEdits, type EditSuggestion } from '../lib/landLearning';
 import { BeatOverlay, BeatToggles, KeyPanelButton, TempoPanel, bpmLabelOf, useBeats, useKeyPanel, useMetronome, useMtTempo, useSnap, useTempoPrefs } from '../components/TempoTools';
 import { keyColor as keyColorFold, displayKey as displayKeyFold } from '@shared/music';
-import { applyMtHint, mainBpm, type TempoMap } from '@shared/tempo';
+import { mainBpm, mtHint, type TempoMap } from '@shared/tempo';
 
 /**
  * Non-destructive audio editor — pick a track, set trim points and fades,
@@ -152,6 +152,8 @@ export function EditorView() {
   // ── Tempo: yours, or what Runway heard (worked out once per song) ─────
   const tprefs = useTempoPrefs();
   const [heardTempo, setHeardTempo] = useState<TempoMap | null>(null);
+  // Re-detect when MultiTracks' tempo arrives (it steers the detector).
+  const mtKey = useAppStore(s => { const t = trackId ? s.config.tracks.find(x => x.id === trackId) : undefined; return t?.mtTempo?.bpm ? `${t.mtTempo.bpm}/${t.mtTempo.sig}` : ''; });
   const [tempoBusy, setTempoBusy] = useState(false);
   useEffect(() => {
     setHeardTempo(null);
@@ -159,7 +161,9 @@ export function EditorView() {
     setTempoBusy(true);
     // Let the page draw first: the analysis takes about a second.
     const t = window.setTimeout(() => {
-      const m = bufferTempo(buffer, `track:${trackId}:${buffer.length}`);
+      const tr0 = useAppStore.getState().config.tracks.find(x => x.id === trackId);
+      const h = mtHint(tr0?.mtTempo);
+      const m = bufferTempo(buffer, `track:${trackId}:${buffer.length}:${h ? `${h.bpm}/${h.sig}` : ''}`, h);
       setHeardTempo(m);
       setTempoBusy(false);
       // Library BPM: fill in when the song has none yet.
@@ -168,14 +172,13 @@ export function EditorView() {
       if (tr && !tr.bpm && !tr.tempoMap && b) updateTrack(trackId, { bpm: b });
     }, 60);
     return () => window.clearTimeout(t);
-  }, [buffer, trackId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [buffer, trackId, mtKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const yourTempo = allTracksForTempo(trackId);
   // MultiTracks' published tempo: looked up once, saved on the song.
   const mtTrack = useAppStore(s => (trackId ? s.config.tracks.find(t => t.id === trackId) : undefined));
-  useMtTempo(mtTrack?.mtTempo, mtTrack?.title ? { artist: mtTrack.artist ?? '', title: mtTrack.title, durSec: buffer?.duration } : null,
+  useMtTempo(mtTrack?.mtTempo, buffer && mtTrack?.title ? { artist: mtTrack.artist ?? '', title: mtTrack.title, durSec: buffer.duration } : null,
     mt => { if (trackId) updateTrack(trackId, { mtTempo: mt }); });
-  const hinted = useMemo(() => applyMtHint(heardTempo, mtTrack?.mtTempo, buffer?.duration ?? 0), [heardTempo, mtTrack?.mtTempo, buffer]);
-  const tempoMap = yourTempo ?? hinted.map;
+  const tempoMap = yourTempo ?? heardTempo;
   const { beats, nums, subs } = useBeats(tempoMap, buffer?.duration ?? 0);
   const snapLand = useSnap(beats, nums);
   // What the suggested 0:00 lands on: bars or beats, per the Snap setting.
@@ -866,10 +869,10 @@ export function EditorView() {
           )}
           <TempoPanel
             durSec={buffer.duration}
-            detected={hinted.map}
+            detected={heardTempo}
             value={yourTempo}
             mt={mtTrack?.mtTempo}
-            mtMatched={hinted.matched}
+            mtMatched={!!heardTempo?.hinted}
             analyzing={tempoBusy}
             playheadSec={playheadSec}
             onChange={m => {

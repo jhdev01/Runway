@@ -72,6 +72,8 @@ export interface TempoMap {
   heardSec?: number;
   /** Detector version (detected maps only); older saved maps are re-detected. */
   v?: number;
+  /** Detected with a published tempo (MultiTracks) that the audio agreed with. */
+  hinted?: boolean;
 }
 
 /** Bumped when detection changes enough that saved results should be redone. */
@@ -317,10 +319,13 @@ const median = (xs: number[]) => {
  * The tempo map of `samples` (mono, any rate; ~11 kHz is plenty) that start
  * at `offsetSec` in the song. Returns null when there's no clear beat.
  */
-export function analyzeTempoMap(samples: Float32Array, rate: number, offsetSec = 0): TempoMap | null {
+export function analyzeTempoMap(samples: Float32Array, rate: number, offsetSec = 0, hint?: TempoHint | null): TempoMap | null {
   const oc0 = onsetCurve(samples, rate);
-  return oc0 ? analyzeOnsets(oc0, offsetSec) : null;
+  return oc0 ? analyzeOnsets(oc0, offsetSec, hint) : null;
 }
+
+/** A published tempo (Runway's terms: 6/8 in dotted quarters) to steer detection. */
+export interface TempoHint { bpm: number; sig: TimeSig }
 
 /** An onset curve (see beats.ts onsetCurve): frames `hopSec` apart, `lead` seconds late. */
 export interface OnsetFrames { flux: Float64Array; low: Float64Array; hopSec: number; lead: number }
@@ -330,7 +335,7 @@ export interface OnsetFrames { flux: Float64Array; low: Float64Array; hopSec: nu
  * song. Frames that weren't heard can be 0 (Spotify songs build one curve
  * over every time they're played).
  */
-export function analyzeOnsets(oc0: OnsetFrames, offsetSec = 0): TempoMap | null {
+export function analyzeOnsets(oc0: OnsetFrames, offsetSec = 0, hint?: TempoHint | null): TempoMap | null {
   const { hopSec, lead } = oc0;
   if (oc0.flux.length * hopSec < 6) return null;
   // Only what stands out from the moment around it: real music never goes
@@ -356,7 +361,13 @@ export function analyzeOnsets(oc0: OnsetFrames, offsetSec = 0): TempoMap | null 
     if (!main || sc > main.score) main = { bpm, score: sc };
   }
   if (!main || !(main.score > 0)) return null;
-  const meter = detectMeter(flux, oc.low, hopSec, main.bpm);
+  // A published tempo (MultiTracks) that is what Runway heard, or a simple
+  // relative of it (double, half, 2/3...), settles the level and the time
+  // signature; the beats are still placed from the audio. Anything else is
+  // a different version: the hint is ignored.
+  const HINT_RATIOS = [1, 2, 0.5, 1.5, 2 / 3, 4 / 3, 0.75, 3, 1 / 3];
+  const useHint = !!hint && HINT_RATIOS.some(x => Math.abs(main!.bpm * x - hint.bpm) <= hint.bpm * 0.02);
+  const meter = useHint ? { beatBpm: hint!.bpm, sig: hint!.sig } : detectMeter(flux, oc.low, hopSec, main.bpm);
   const g = meter.beatBpm;
 
   // 3. Local tempo in 8 s windows every 2 s.
@@ -378,7 +389,7 @@ export function analyzeOnsets(oc0: OnsetFrames, offsetSec = 0): TempoMap | null 
   if (wins.length === 0) {
     const start = bestPhase(place, hopSec, 0, nF, g);
     const one: TempoSection[] = [{ startSec: round3(toSec(Math.max(0, start))), bpm: round1(g) }];
-    markBars(one, meter.sig, oc.low, flux, hopSec, toSec);
+    markBars(one, meter.sig, oc.low, flux, hopSec, toSec, useHint);
     return { sections: one, confidence: 0.2, heardSec: Math.round(nF * hopSec), v: TEMPO_ALGO };
   }
   // Light smoothing: median of 3.
@@ -514,6 +525,8 @@ export function analyzeOnsets(oc0: OnsetFrames, offsetSec = 0): TempoMap | null 
     const cands = compound
       ? [Math.round(mid * 3) / 3]
       : [Math.round(mid), Math.round(mid * 2) / 2];
+    // The published number when its grid holds up here.
+    if (useHint && Math.abs(mid - hint!.bpm) <= hint!.bpm * 0.01 && ok(hint!.bpm)) cands.unshift(hint!.bpm);
     r.bpm = cands.find(ok) ?? mid;
   }
   for (let i = 0; i < raw.length; i++) {
@@ -550,7 +563,7 @@ export function analyzeOnsets(oc0: OnsetFrames, offsetSec = 0): TempoMap | null 
   }
   // A first beat that lands before the audio we heard starts is pulled forward.
   if (sections[0] && sections[0].startSec < offsetSec) sections[0].startSec = round3(sections[0].startSec + 60 / sections[0].bpm);
-  markBars(sections, meter.sig, oc.low, flux, hopSec, toSec);
+  markBars(sections, meter.sig, oc.low, flux, hopSec, toSec, useHint);
 
   const sharpAvg = sm.reduce((a, w) => a + w.sharp, 0) / sm.length;
   return {
@@ -558,6 +571,7 @@ export function analyzeOnsets(oc0: OnsetFrames, offsetSec = 0): TempoMap | null 
     confidence: Math.round(Math.max(0, Math.min(1, (sharpAvg - 1.1) / 0.6)) * 100) / 100,
     heardSec: Math.round(nF * hopSec),
     v: TEMPO_ALGO,
+    ...(useHint ? { hinted: true } : {}),
   };
 }
 
@@ -565,7 +579,7 @@ export function analyzeOnsets(oc0: OnsetFrames, offsetSec = 0): TempoMap | null 
  * Sets the time signature on every section and puts bar 1 on the beat
  * where the low end (kick / bass) hits hardest in the bar's pattern.
  */
-function markBars(sections: TempoSection[], sig: TimeSig, low: Float64Array, flux: Float64Array, hopSec: number, toSec: (f: number) => number): void {
+function markBars(sections: TempoSection[], sig: TimeSig, low: Float64Array, flux: Float64Array, hopSec: number, toSec: (f: number) => number, fixedSig = false): void {
   if (sections.length === 0) return;
   const t0 = toSec(0);
   const beats = beatsFromMap({ sections }, toSec(low.length));
@@ -585,7 +599,7 @@ function markBars(sections: TempoSection[], sig: TimeSig, low: Float64Array, flu
     for (let i = 1; i < per; i++) if (avg[i] > avg[best] * 1.15) best = i;
     return { best, lift: avg[best] - mean };
   };
-  if (sig === '4/4' && beats.length >= 24) {
+  if (sig === '4/4' && !fixedSig && beats.length >= 24) {
     // Beats in threes stand out clearly more than in twos / fours: 3/4.
     const p3 = pattern(3), p4 = pattern(4), p2 = pattern(2);
     if (p3.lift > 0.08 * mean && p3.lift > 1.6 * Math.max(p4.lift, p2.lift, 0)) sig = '3/4';
@@ -651,27 +665,3 @@ export function mtHint(mt: MtTempoInfo | undefined): { bpm: number; sig: TimeSig
   return { bpm: Math.round((compound ? mt.bpm * 2 / 3 : mt.bpm) * 1000) / 1000, sig };
 }
 
-/**
- * The detected map lined up with MultiTracks: when what Runway heard is the
- * published tempo or a simple relative of it (double, half, 2/3 ...), the
- * map takes the published number exactly and its time signature. Otherwise
- * it's left alone (a live or different version) and `matched` is false.
- */
-export function applyMtHint(map: TempoMap | null, mt: MtTempoInfo | undefined, durSec: number): { map: TempoMap | null; matched: boolean } {
-  const hint = mtHint(mt);
-  const main = map ? mainBpm(map, durSec) : null;
-  if (!map || !hint || !main) return { map, matched: false };
-  const RATIOS = [1, 2, 0.5, 1.5, 2 / 3, 4 / 3, 0.75, 3, 1 / 3];
-  const r = RATIOS.find(x => Math.abs(main * x - hint.bpm) <= hint.bpm * 0.02);
-  if (r === undefined) return { map, matched: false };
-  const f = hint.bpm / main;
-  const per = beatsPerBar(hint.sig);
-  const sections = map.sections.map((x, i) => ({
-    ...x,
-    bpm: Math.abs(x.bpm - main) < 0.05 ? hint.bpm : clampBpm(x.bpm * f),
-    ...(x.bpmEnd !== undefined ? { bpmEnd: clampBpm(x.bpmEnd * f) } : {}),
-    sig: hint.sig,
-    ...(i === 0 ? { downbeat: (x.downbeat ?? 0) % per } : {}),
-  }));
-  return { map: { ...map, sections }, matched: true };
-}
