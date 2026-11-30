@@ -423,74 +423,85 @@ export function useMetronome({ ctx, playing, position, beats, nums, subs, on, vo
   on: boolean;
   volume: number;
 }) {
-  const scheduled = useRef<Map<number, AudioScheduledSourceNode[]>>(new Map());
-  const lastPos = useRef<number | null>(null);
-  const posRef = useRef(position);
-  posRef.current = position;
+  // Everything the scheduler reads lives in refs, so a re-render (Spotify's
+  // playhead updates several times a second) never restarts it.
+  const live = useRef({ position, beats, nums, subs, volume });
+  live.current = { position, beats, nums, subs, volume };
+  const nodes = useRef<AudioScheduledSourceNode[]>([]);
+  const next = useRef<number | null>(null);   // index of the next beat to schedule
+  const gainRef = useRef<GainNode | null>(null);
+  const stopAll = () => {
+    for (const n of nodes.current) { try { n.stop(); } catch { /* done */ } }
+    nodes.current = [];
+    next.current = null;
+  };
+  // A different beat grid (tempo edited): line the clicks up again.
+  useEffect(() => { stopAll(); }, [beats]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (gainRef.current) gainRef.current.gain.value = Math.max(0, Math.min(1, volume)); }, [volume]);
   useEffect(() => {
-    const clear = () => {
-      for (const ns of scheduled.current.values()) for (const n of ns) { try { n.stop(); } catch { /* already done */ } }
-      scheduled.current.clear();
-      lastPos.current = null;
-    };
-    if (!on || !playing || !ctx || beats.length === 0) { clear(); return; }
+    if (!on || !playing || !ctx) { stopAll(); return; }
     const out = ctx.createGain();
-    out.gain.value = Math.max(0, Math.min(1, volume));
+    out.gain.value = Math.max(0, Math.min(1, live.current.volume));
     out.connect(ctx.destination);
-    const LOOK = 0.2;
+    gainRef.current = out;
+    const LOOK = 0.25;
+    let lastP: number | null = null;
+    const tickAt = (t: number, freq: number, level: number) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.frequency.value = freq;
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(level, t + 0.002);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
+      osc.connect(g); g.connect(out);
+      osc.start(t); osc.stop(t + 0.06);
+      osc.onended = () => { nodes.current = nodes.current.filter(n => n !== osc); };
+      nodes.current.push(osc);
+    };
     const tick = () => {
-      const p = posRef.current();
-      if (p === null) return;
-      // A jump (seek) drops the clicks already lined up.
-      if (lastPos.current !== null && (p < lastPos.current - 0.05 || p > lastPos.current + 0.6)) {
-        for (const ns of scheduled.current.values()) for (const n of ns) { try { n.stop(); } catch { /* done */ } }
-        scheduled.current.clear();
-      }
-      lastPos.current = p;
+      const { position: pos, beats: bs, nums: ns, subs: ss } = live.current;
+      const p = pos();
+      if (p === null || bs.length === 0) return;
+      // A real jump (seek): drop what's lined up and start from here.
+      if (lastP !== null && Math.abs(p - lastP) > 0.4) stopAll();
+      lastP = p;
       const now = ctx.currentTime;
-      for (let i = 0; i < beats.length; i++) {
-        const b = beats[i];
-        if (b < p - 0.01) continue;
-        if (b > p + LOOK) break;
-        if (scheduled.current.has(i)) continue;
+      if (next.current === null) {
+        let i = 0;
+        while (i < bs.length && bs[i] < p + 0.02) i++;
+        next.current = i;
+      }
+      // Each beat is scheduled once, in order: a wobble in the position
+      // can't play a beat twice or skip one.
+      while (next.current < bs.length && bs[next.current] <= p + LOOK) {
+        const i = next.current++;
+        const b = bs[i];
         const when = now + (b - p);
-        const down = nums[i] === 0;
-        const tickAt = (t: number, freq: number, level: number) => {
-          const osc = ctx.createOscillator();
-          const g = ctx.createGain();
-          osc.frequency.value = freq;
-          g.gain.setValueAtTime(0, t);
-          g.gain.linearRampToValueAtTime(level, t + 0.002);
-          g.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
-          osc.connect(g); g.connect(out);
-          osc.start(t); osc.stop(t + 0.06);
-          return osc;
-        };
-        const osc = tickAt(when, down ? 1760 : 1175, down ? 1 : 0.7);
-        const all = [osc];
+        if (when < now - 0.01) continue;   // already gone by
+        const at = Math.max(now, when);
+        tickAt(at, ns[i] === 0 ? 1760 : 1175, ns[i] === 0 ? 1 : 0.7);
         // Compound time: the eighths in between, quietly.
-        const sub = subs?.[i] ?? 1;
-        const next = beats[i + 1];
-        if (sub > 1 && next !== undefined) {
-          for (let k = 1; k < sub; k++) all.push(tickAt(when + ((next - b) * k) / sub, 880, 0.3));
-        }
-        scheduled.current.set(i, all);
-        all[all.length - 1].onended = () => scheduled.current.delete(i);
+        const sub = ss?.[i] ?? 1;
+        const nb = bs[i + 1];
+        if (sub > 1 && nb !== undefined) for (let k = 1; k < sub; k++) tickAt(at + ((nb - b) * k) / sub, 880, 0.3);
       }
     };
     tick();
     const t = window.setInterval(tick, 25);
-    return () => { window.clearInterval(t); clear(); try { out.disconnect(); } catch { /* gone */ } };
-  }, [on, playing, ctx, beats, nums, subs, volume]);
+    return () => { window.clearInterval(t); stopAll(); gainRef.current = null; try { out.disconnect(); } catch { /* gone */ } };
+  }, [on, playing, ctx]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
 /** Beats for a map over a song, memoised. */
 export function useBeats(map: TempoMap | null, durSec: number): { beats: number[]; nums: number[]; subs: number[] } {
+  // Keyed on the map's content: the same tempo arriving as a new object
+  // (Spotify's waveform refreshes every second) keeps the same beats.
+  const key = map ? JSON.stringify(map.sections) : '';
   return useMemo(() => {
     if (!map || !(durSec > 0)) return { beats: [], nums: [], subs: [] };
     const beats = beatsFromMap(map, durSec);
     return { beats, nums: beatNumbers(map, beats), subs: beats.map(b => subdivOf(sigAt(map, b))) };
-  }, [map, durSec]);
+  }, [key, durSec]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
 /** Label for the Beats switch: "87.4" or "87.4 → 72". */

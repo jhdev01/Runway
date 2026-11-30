@@ -44,6 +44,8 @@ function draftOf(edit: SpotifyTrackEdit, dur: number): Draft {
  * Saves the same Start / End / Fade / 0:00 fields as the boxes below it, so
  * nothing about service timing changes.
  */
+const median = (xs: number[]) => { const a = xs.slice().sort((x, y) => x - y); const m = a.length >> 1; return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2; };
+
 export function SpotifyWaveformView({ track, edit, onChange, full = false, showNotes = false }: {
   track: SpotifyPlaylistTrack;
   edit: SpotifyTrackEdit;
@@ -149,7 +151,9 @@ export function SpotifyWaveformView({ track, edit, onChange, full = false, showN
     return () => { alive = false; window.clearInterval(t); };
   }, []);
 
+  const clock = useRef<{ offs: number[]; out: number; playing: boolean }>({ offs: [], out: 0, playing: false });
   useEffect(() => {
+    clock.current = { offs: [], out: 0, playing: false };
     let alive = true;
     let lastWave = 0;
     const tick = async () => {
@@ -162,19 +166,21 @@ export function SpotifyWaveformView({ track, edit, onChange, full = false, showN
         // is the best guess (stamping it at the end made the click late).
         const at = (sentAt + Date.now()) / 2;
         const playing = st.playerState === 'playing';
-        setPh(prev => {
-          if (!onThis) return null;
-          const pos = st.positionSec!;
-          // Each reading wobbles by tens of ms. While it plays on, ease the
-          // clock toward the readings instead of jumping to each one, so the
-          // click stays steady; a real jump (seek) re-sets it at once.
-          if (prev && prev.playing && playing) {
-            const predicted = prev.pos + (at - prev.at) / 1000;
-            const err = pos - predicted;
-            if (Math.abs(err) < 0.25) return { pos: predicted + err * 0.15, at, playing };
-          }
-          return { pos, at, playing };
-        });
+        // Spotify's playhead readings wobble by tens of ms. Keep the gap
+        // between song time and the clock from the last ~15 readings and use
+        // their median: steady from reading to reading, so the click is too.
+        // A real jump (seek, pause, new song) starts over.
+        const c = clock.current;
+        if (!onThis) { c.offs = []; c.out = 0; setPh(null); }
+        else {
+          const off = st.positionSec! - at / 1000;
+          const med = c.offs.length ? median(c.offs) : null;
+          if (!playing || !c.playing || med === null) { c.offs = [off]; c.out = 0; }
+          else if (Math.abs(off - med) < 0.3) { c.offs = [...c.offs.slice(-14), off]; c.out = 0; }
+          else if (++c.out >= 2) { c.offs = [off]; c.out = 0; }   // two in a row far off: it jumped
+          c.playing = playing;
+          setPh({ pos: at / 1000 + median(c.offs), at, playing });
+        }
         if (!onThis && preview.current) void endPreview(false);
         const t = Date.now();
         if (t - lastWave > (onThis && st.playerState === 'playing' ? 1000 : 10_000)) {
