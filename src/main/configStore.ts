@@ -13,6 +13,8 @@ export class ConfigStore {
   }
 
   read(): AppConfig {
+    // A save still on its way to disk is the newest config.
+    if (this.pending) return { ...DEFAULT_CONFIG, ...this.pending, version: 1 };
     try {
       if (!fs.existsSync(this.filePath)) {
         this.write(DEFAULT_CONFIG);
@@ -28,14 +30,47 @@ export class ConfigStore {
     }
   }
 
+  /**
+   * Saves in the background (the main process doesn't wait on the disk),
+   * compact, and safely: written to a temp file, then swapped in, so a crash
+   * mid-save never leaves a half-written settings file. Saves queue up in
+   * order; if several are waiting, only the newest is written.
+   */
+  private pending: AppConfig | null = null;
+  private writing = false;
   write(config: AppConfig): void {
+    this.pending = config;
+    if (!this.writing) void this.drain();
+  }
+  private async drain(): Promise<void> {
+    this.writing = true;
     try {
-      const dir = path.dirname(this.filePath);
-      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-      busy('saving settings', () => fs.writeFileSync(this.filePath, JSON.stringify(config, null, 2), 'utf8'));
-    } catch (err) {
-      console.error('[config] write failed', err);
+      while (this.pending) {
+        const cfg = this.pending;
+        this.pending = null;
+        try {
+          const dir = path.dirname(this.filePath);
+          if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+          const body = busy('saving settings', () => JSON.stringify(cfg));
+          const tmp = this.filePath + '.tmp';
+          await fs.promises.writeFile(tmp, body, 'utf8');
+          await fs.promises.rename(tmp, this.filePath);
+        } catch (err) {
+          console.error('[config] write failed', err);
+        }
+      }
+    } finally {
+      this.writing = false;
     }
+  }
+  /** Quitting: finish any save still waiting, synchronously. */
+  flushSync(): void { if (this.pending) this.writeNowSync(this.pending); }
+  /** Write now, waiting for it (quitting). */
+  writeNowSync(config: AppConfig): void {
+    try {
+      this.pending = null;
+      fs.writeFileSync(this.filePath, JSON.stringify(config), 'utf8');
+    } catch (err) { console.error('[config] write failed', err); }
   }
 
   getPath(): string {

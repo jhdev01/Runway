@@ -298,6 +298,28 @@ const nextArmEpoch = () => ++_armEpochCounter;
 // after the operator re-imports or re-encodes the track).
 const unplayablePaths = new Set<string>();
 
+// ── Batched config saves (see saveConfig) ─────────────────────────────────
+let saveTimer: ReturnType<typeof setTimeout> | null = null;
+let saveWaiters: Array<() => void> = [];
+let saving: Promise<void> | null = null;
+async function flushSave(): Promise<void> {
+  if (saving) { await saving; }
+  const waiters = saveWaiters;
+  saveWaiters = [];
+  saving = (async () => {
+    try { await window.runway.config.set(useAppStore.getState().config); }
+    catch (err) { console.error('[store] saveConfig failed', err); }
+  })();
+  await saving;
+  saving = null;
+  waiters.forEach(w => w());
+}
+/** Write any pending settings now (closing the window). */
+export function flushConfigSave(): void {
+  if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; void flushSave(); }
+}
+if (typeof window !== 'undefined') window.addEventListener('beforeunload', () => flushConfigSave());
+
 export const useAppStore = create<AppStoreState>((set, get) => ({
   view: 'live',
   selectedPlaylistId: null,
@@ -507,13 +529,18 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
     }
   },
 
-  saveConfig: async () => {
-    if (!window.runway) return;
-    try {
-      await window.runway.config.set(get().config);
-    } catch (err) {
-      console.error('[store] saveConfig failed', err);
-    }
+  saveConfig: () => {
+    // Saves are batched: a burst of changes (artwork arriving, lookups
+    // finishing, a slider being dragged) is written once, ~0.8 s after the
+    // last one, instead of re-sending the whole settings file for each.
+    // Each full save made Runway's main process stop while it wrote, and a
+    // burst of them froze Runway for up to a minute.
+    if (!window.runway) return Promise.resolve();
+    return new Promise<void>(resolve => {
+      saveWaiters.push(resolve);
+      if (saveTimer) clearTimeout(saveTimer);
+      saveTimer = setTimeout(() => { saveTimer = null; void flushSave(); }, 800);
+    });
   },
 
   updateConfig: (patch) => {

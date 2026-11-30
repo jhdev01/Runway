@@ -660,7 +660,9 @@ function AlignButton() {
   const on = useAlignMode();
   return (
     <button
-      type="button" className={`tt-btn tt-align-btn ${on ? 'on' : ''}`} onClick={() => setAlignMode(!on)}
+      type="button" className={`tt-btn tt-align-btn ${on ? 'on' : ''}`}
+      // Let go of focus so the zoom keys (+ / −) work straight away.
+      onClick={e => { setAlignMode(!on); e.currentTarget.blur(); }}
       title="Drag the beat lines onto the hits: first one near the start, then one near the end (that sets the tempo). Esc to finish."
     >{on ? 'Done' : 'Drag to line up'}</button>
   );
@@ -748,7 +750,7 @@ export function BeatAligner({ map, durSec, pxToSec, secToPct, onPreview, onCommi
         const pct = secToPct(anchor);
         return pct >= -1 && pct <= 101 ? <div className="tt-align-anchor" style={{ left: `${pct}%` }}><span>pinned</span></div> : null;
       })()}
-      <div className="tt-align-hint">{hint ?? 'Drag a beat line near the start onto its hit.'}</div>
+      <div className="tt-align-hint">{hint ?? 'Drag a beat line near the start onto its hit.'} <span className="tt-align-zoom">+ / − to zoom</span></div>
     </div>
   );
 }

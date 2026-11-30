@@ -992,7 +992,7 @@ function registerIpcHandlers() {
   ipcMain.handle(IPC.SPOTIFY_WAVEFORM_KEYS, async (_e, uris: unknown) => (Array.isArray(uris) ? spotifyWaveformKeys(uris as string[]) : {}));
   ipcMain.handle(IPC.SPOTIFY_WAVEFORM_CLEAR, async (_e, uri: unknown) => { if (typeof uri === 'string') spotifyWaveformClear(uri); });
   ipcMain.handle(IPC.SPOTIFY_WAVEFORM_TEMPOS, async (_e, uris: unknown) => (Array.isArray(uris) ? spotifyWaveformTempos(uris as string[]) : {}));
-  app.on('will-quit', () => { spotifyWaveformShutdown(); stopFastSpotifyVolume(); });
+  app.on('will-quit', () => { config.flushSync(); spotifyWaveformShutdown(); stopFastSpotifyVolume(); });
   ipcMain.handle(IPC.SPOTIFY_PLAYER, async (_e, cmd: SpotifyPlayerCommand) => {
     if (!cmd || typeof cmd !== 'object' || typeof (cmd as { op?: unknown }).op !== 'string') {
       return { ok: false, reason: 'Bad Spotify command.' };

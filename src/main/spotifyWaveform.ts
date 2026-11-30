@@ -483,9 +483,14 @@ async function poll(): Promise<void> {
         durSec: num(dur ?? '') / 1000,
       };
       if (!Number.isFinite(next.posSec) || !Number.isFinite(next.durSec) || next.durSec <= 0) { anchor = null; return; }
+      // A reading that took long to come back (Runway or Spotify busy) can't
+      // say exactly when it was taken. Same song, same state: skip it rather
+      // than mistake it for a jump (which throws away what was just heard).
+      const rtt = Date.now() - sentAt;
+      if (rtt > 600 && anchor && anchor.uri === next.uri && anchor.playing === next.playing) return;
       // A jump (or a new song): the playhead isn't where it should be.
       if (anchor && (anchor.uri !== next.uri
-        || Math.abs(anchor.posSec + (anchor.playing ? (at - anchor.at) / 1000 : 0) - next.posSec) > 0.4)) {
+        || Math.abs(anchor.posSec + (anchor.playing ? (at - anchor.at) / 1000 : 0) - next.posSec) > 0.4 + rtt / 2000)) {
         jumpedAt = at;
         // What was heard since the last good reading was placed wrongly: undo it.
         revertSince(anchor.at);
@@ -679,6 +684,7 @@ export function spotifyWaveformImport(entries: Record<string, unknown>): { added
 
 export function spotifyWaveformShutdown(): void {
   finishKey();
+  saveNow();   // don't lose the last few seconds' drawing
   if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
   stopTap();
 }

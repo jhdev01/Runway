@@ -586,3 +586,4 @@
 .tt-align-anchor { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #fbbf24; pointer-events: none; }
 .tt-align-anchor span { position: absolute; bottom: 4px; left: 4px; font: 700 10px var(--font-ui); color: #fbbf24; text-transform: uppercase; letter-spacing: 0.06em; }
 .tt-align-btn.on { background: #007ad1; border-color: #007ad1; color: #fff; }
+.tt-align-zoom { margin-left: 8px; color: #8fb3d6; font-weight: 500; }
