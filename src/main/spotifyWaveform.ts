@@ -218,6 +218,8 @@ function coverage(w: Wave | null, edgesSec?: number): number {
 // should be by then. If the next reading shows a jump (a seek, a new song),
 // that placement was wrong (it drew loud bits into a quiet ending), so it's
 // held back here until a reading confirms it, and undone if one doesn't.
+/** Songs being re-scanned: spots already redrawn this time. */
+const redraw = new Map<string, Set<number>>();
 let pendingLevels: Array<{ uri: string; bin: number; prev: number; wall: number }> = [];
 function revertSince(sinceWall: number): void {
   for (let i = pendingLevels.length - 1; i >= 0; i--) {
@@ -225,6 +227,7 @@ function revertSince(sinceWall: number): void {
     if (p.wall < sinceWall) break;
     const w = waves.get(p.uri);
     if (w && p.bin < w.peaks.length) { w.peaks[p.bin] = p.prev; dirty.add(p.uri); }
+    redraw.get(p.uri)?.delete(p.bin);   // a re-scan draws this spot fresh again
   }
   pendingLevels = pendingLevels.filter(p => p.wall < sinceWall);
   if (keyBuf) {
@@ -255,8 +258,14 @@ function onLevel(wallMs: number, durMs: number, peak: number): void {
   const level = Math.min(1, peak / (a.volume / 100));
   const b0 = Math.max(0, Math.floor(startSec / BIN_SEC));
   const b1 = Math.min(bins - 1, Math.floor(endSec / BIN_SEC));
+  const fresh = redraw.get(a.uri);
   for (let b = b0; b <= b1; b++) {
-    if (level > w.peaks[b]) { pendingLevels.push({ uri: a.uri, bin: b, prev: w.peaks[b], wall: wallMs }); w.peaks[b] = level; }
+    // Re-scan: the first reading of each spot this time replaces the old one.
+    if (fresh && !fresh.has(b)) {
+      fresh.add(b);
+      pendingLevels.push({ uri: a.uri, bin: b, prev: w.peaks[b], wall: wallMs });
+      w.peaks[b] = level;
+    } else if (level > w.peaks[b]) { pendingLevels.push({ uri: a.uri, bin: b, prev: w.peaks[b], wall: wallMs }); w.peaks[b] = level; }
   }
   if (!keyBuf || keyBuf.uri !== a.uri) {
     // Loudness is arriving but no sound for key listening.
@@ -334,6 +343,7 @@ function finishKey(): void {
   const kb = keyBuf;
   keyBuf = null;
   if (!kb) return;
+  redraw.delete(kb.uri);
   placeRuns(kb);
   const full = [...kb.slots.entries()].filter(([, s]) => s.filled >= kb.rate * 0.8).map(([sec]) => sec).sort((x, y) => x - y);
   if (full.length < KEY_MIN_SEC) {
@@ -556,17 +566,13 @@ export async function spotifyWaveformGet(uri: string, hint?: TempoHint | null): 
   return { binSec: BIN_SEC, durationSec: w.durationSec, peaks: w.peaks, coverage: coverage(w), key: w.key, keyMiss: w.keyMiss, beats: w.beats, tempo: w.tempo };
 }
 
-/** Forget a song's waveform and beat curve (a full re-scan draws them again). */
+/**
+ * Re-scan: what's heard of the song from now on replaces its drawing
+ * (instead of only ever raising it), so old wrong bits go away where the
+ * song is heard again. Parts not played this time keep their drawing.
+ */
 export function spotifyWaveformClear(uri: string): void {
-  const w = loadWave(uri);
-  if (!w) return;
-  w.peaks = w.peaks.map(() => -1);
-  w.onsets = undefined;
-  clearGen.set(uri, (clearGen.get(uri) ?? 0) + 1);
-  w.tempo = undefined;
-  pendingLevels = pendingLevels.filter(p => p.uri !== uri);
-  dirty.add(uri);
-  saveSoon();
+  redraw.set(uri, new Set());
 }
 
 /** How much of each song has a waveform (0…1). */
