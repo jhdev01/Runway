@@ -443,6 +443,26 @@ export function SpotifyWaveformView({ track, edit, onChange, full = false, showN
             >
               {scanTarget >= 0.95 ? 'Re-scan this song' : 'Scan this song'}
             </button>)}
+        {waveformsOn && !scanningThis && full && (
+          <ScanMore
+            disabled={scan.running}
+            onPick={forSec => {
+              // The longest stretch not heard yet (else from a third of the way in).
+              let from = dur * 0.3;
+              const peaks = wave?.peaks ?? [];
+              const bin = wave?.binSec ?? 0.1;
+              let bestLen = 0, runStart = -1;
+              for (let i = 0; i <= peaks.length; i++) {
+                if (i < peaks.length && peaks[i] < 0) { if (runStart < 0) runStart = i; continue; }
+                if (runStart >= 0) { const len = i - runStart; if (len > bestLen) { bestLen = len; from = runStart * bin; } runStart = -1; }
+              }
+              if (bestLen * bin < 5) from = dur * 0.3;
+              if (forSec === 'all') { from = 0; forSec = dur; }
+              from = Math.max(0, Math.min(dur - 10, from - 1));
+              void waveformScanner.start([track], { force: true, more: { fromSec: from, forSec } });
+            }}
+          />
+        )}
       </div>
       {full && <div className="tt-toolrow"><BeatToggles bpmLabel={bpmLabelOf(tempoMap, dur)} /></div>}
 
@@ -598,6 +618,34 @@ export function SpotifyWaveformView({ track, edit, onChange, full = false, showN
         </span>
       </div>
       {note && <div className="pp-status err">{note}</div>}
+    </div>
+  );
+}
+
+/** "Scan more ▾": hear more of the song so the tempo (and key) get better. */
+function ScanMore({ disabled, onPick }: { disabled: boolean; onPick: (forSec: number | 'all') => void }) {
+  const [open, setOpen] = React.useState(false);
+  React.useEffect(() => {
+    if (!open) return;
+    const close = () => setOpen(false);
+    window.addEventListener('click', close);
+    return () => window.removeEventListener('click', close);
+  }, [open]);
+  const opts: Array<[string, number | 'all']> = [['30 more seconds', 30], ['1 more minute', 60], ['2 more minutes', 120], ['The whole song', 'all']];
+  return (
+    <div className="scan-more">
+      <button
+        className="btn-secondary" disabled={disabled}
+        onClick={e => { e.stopPropagation(); setOpen(o => !o); }}
+        title="Play more of the song (a part Runway hasn't heard yet) so it can work out the tempo and key better. You can mute your Mac."
+      >Scan more ▾</button>
+      {open && (
+        <div className="scan-more-menu" onClick={e => e.stopPropagation()}>
+          {opts.map(([label, v]) => (
+            <button key={label} type="button" onClick={() => { setOpen(false); onPick(v); }}>{label}</button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

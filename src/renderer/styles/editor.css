@@ -593,3 +593,10 @@
 .tt-panel.locked .tt-lockable .tt-btn, .tt-panel.locked .tt-lockable .tt-chip, .tt-panel.locked .tt-lockable .tt-bpm-box, .tt-panel.locked .tt-lockable .tt-select, .tt-panel.locked .tt-lockable .tt-duo { opacity: 0.45; }
 .tt-lock.on { background: rgba(251, 191, 36, 0.14); border-color: rgba(251, 191, 36, 0.6); color: #fcd34d; }
 .tt-panel.locked .tt-lockable button:disabled { opacity: 0.45; }
+
+/* Scan more ▾ */
+.scan-more { position: relative; }
+.scan-more > .btn-secondary { white-space: nowrap; }
+.scan-more-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 40; min-width: 190px; padding: 6px; border-radius: 12px; background: #1a1e24; border: 1px solid #2f3540; box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45); display: flex; flex-direction: column; }
+.scan-more-menu button { text-align: left; padding: 9px 12px; border: 0; border-radius: 8px; background: transparent; color: var(--text); font: 600 14px var(--font-ui); cursor: pointer; }
+.scan-more-menu button:hover { background: rgba(255, 255, 255, 0.07); }

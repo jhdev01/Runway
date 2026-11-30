@@ -97,12 +97,18 @@ class WaveformScanner {
   stop() { if (this.state.running) logSpotifyOperator('waveform scan stopped'); this.stopRequested = true; }
 
   /** `force`: scan even songs that already have a waveform (re-scan one song). */
-  async start(tracks: SpotifyPlaylistTrack[], opts?: { force?: boolean }): Promise<void> {
+  /**
+   * `force`: scan even songs that already have a waveform (re-scan one song).
+   * `more`: hear more of one song (Scan more): play from `fromSec` for
+   * `forSec` seconds (to the end if longer), adding to what Runway heard.
+   */
+  async start(tracks: SpotifyPlaylistTrack[], opts?: { force?: boolean; more?: { fromSec: number; forSec: number } }): Promise<void> {
     if (this.state.running) return;
     const blocked = waveformScanBlocked();
     if (blocked) { this.set({ note: `${blocked} Scan when it’s done.` }); return; }
     const uris = [...new Set(tracks.map(t => t.uri))];
-    const edges = scanEdgesSec();
+    const more = opts?.more;
+    const edges = more ? undefined : scanEdgesSec();
     const cov = await window.runway.spotify.waveformCoverage(uris, edges);
     // Songs drawn before Runway listened for keys (or whose listen was too
     // short) have a waveform but no key: they're played again for the key.
@@ -126,7 +132,7 @@ class WaveformScanner {
     if (!check.ok) { this.set({ note: check.reason ?? 'Spotify isn’t open.' }); return; }
     // Re-scan: what's heard this time replaces the song's drawing (parts not
     // played keep theirs), so anything drawn wrongly before goes away.
-    if (opts?.force) for (const t of todo) await window.runway.spotify.waveformClear?.(t.uri).catch(() => undefined);
+    if (opts?.force && !more) for (const t of todo) await window.runway.spotify.waveformClear?.(t.uri).catch(() => undefined);
     // The recorder needs to hear something: Spotify's own volume can't be
     // (near) zero. The Mac itself can be muted.
     const origVol = check.volume ?? 70;
@@ -151,9 +157,16 @@ class WaveformScanner {
         // Songs too short to be worth jumping in are played through.
         const quick = !!edges && durSec > edges * 2 + 10;
         let jumped = !quick;
-        const limit = Date.now() + t.durationMs + 20_000;
+        let limit = Date.now() + t.durationMs + 20_000;
         let started = false;
         let lastPos = 0;
+        // Scan more: go straight to the part to hear.
+        if (more) {
+          await sleep(600);
+          await window.runway.spotify.player({ op: 'seek', positionSec: Math.max(0, more.fromSec) });
+          lastPos = more.fromSec;
+          limit = Date.now() + (more.forSec + 20) * 1000;
+        }
         while (Date.now() < limit) {
           await sleep(1000);
           if (this.stopRequested) break;
@@ -164,11 +177,13 @@ class WaveformScanner {
             const pos = st.positionSec ?? 0;
             // Back at the start of the same song: Spotify's Repeat started it
             // over after it ended. The song is done; don't hear it all again.
-            if (started && jumped && pos + 5 < lastPos) break;
+            if (started && jumped && pos + 5 < lastPos && !(more && pos + 5 < more.fromSec && lastPos <= more.fromSec + 1)) break;
             started = true;
             lastPos = pos;
             // Reached the end: done (don't wait for Spotify to move on or repeat).
             if (jumped && pos >= durSec - 0.8) break;
+            // Scan more: heard what was asked for.
+            if (more && pos >= more.fromSec + more.forSec) break;
             // Someone paused Spotify: carry on rather than wait forever.
             if (st.playerState === 'paused') await window.runway.spotify.player({ op: 'resume' });
           } else if (started) break;  // song ended / moved on
