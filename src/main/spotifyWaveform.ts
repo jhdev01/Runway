@@ -18,7 +18,7 @@ import { osa, num } from './spotifyTimingTest';
 import type { KeyName, SpotifyKeyGuess, SpotifyKeyMiss, SpotifyWaveform, SpotifyWaveformStatus } from '../shared/types';
 import { detectKey, extractKeyFeatures, scoreKeyFeatures } from '../shared/keyDetect';
 import { analyzeBeats, type BeatInfo } from '../shared/beats';
-import { analyzeTempoMap, joinMaps, mainBpm, TEMPO_ALGO, type TempoMap } from '../shared/tempo';
+import { analyzeTempoMap, mainBpm, TEMPO_ALGO, type TempoMap } from '../shared/tempo';
 import { profileOf, noteMapOf } from '../shared/keyLearn';
 
 const BIN_SEC = 0.1;            // one waveform column per 0.1 s of song
@@ -264,18 +264,16 @@ function finishKey(): void {
     } catch (e) {
       console.warn('[spotify-key] beat analysis failed', e);
     }
-    // Tempo over the whole song (with tempo changes): each stretch of 20 s
-    // or more heard in one go, joined. Kept when it heard more than before.
+    // Tempo over the whole song (with tempo changes): everything heard,
+    // in place on one timeline (silence where it wasn't heard), measured in
+    // one go. Measuring each stretch on its own and joining them made short
+    // stretches guess wrong.
     try {
-      const runs: number[][] = [];
-      for (const sec of full) {
-        const last = runs[runs.length - 1];
-        if (last && last[last.length - 1] === sec - 1) last.push(sec); else runs.push([sec]);
-      }
-      const parts = runs.filter(r => r.length >= 20)
-        .map(r => analyzeTempoMap(joinSlots(r, kb.slots, kb.rate), kb.rate, r[0]))
-        .filter((m): m is TempoMap => !!m);
-      const t = joinMaps(parts);
+      const first = full[0], last = full[full.length - 1];
+      const whole = new Float32Array((last - first + 1) * kb.rate);
+      for (const sec of full) whole.set(kb.slots.get(sec)!.data, (sec - first) * kb.rate);
+      const m = full.length >= 20 ? analyzeTempoMap(whole, kb.rate, first) : null;
+      const t = m ? { ...m, heardSec: full.length } : null;
       if (t && (!w.tempo || w.tempo.v !== TEMPO_ALGO || (t.heardSec ?? 0) >= (w.tempo.heardSec ?? 0))) {
         w.tempo = t;
         console.log('[spotify-key] tempo', kb.uri, { bpm: mainBpm(t, kb.durSec), sections: t.sections.length, heardSec: t.heardSec });

@@ -75,7 +75,7 @@ export interface TempoMap {
 }
 
 /** Bumped when detection changes enough that saved results should be redone. */
-export const TEMPO_ALGO = 3;
+export const TEMPO_ALGO = 4;
 
 export const BPM_MIN = 40;
 export const BPM_MAX = 220;
@@ -185,7 +185,7 @@ export function tapTempo(taps: number[]): number | null {
 /** Comb score for a period (frames) over flux[a..b): how well hits repeat at this spacing. */
 function combScore(flux: Float64Array, a: number, b: number, period: number): number {
   let s = 0, n = 0;
-  for (const [mult, wgt] of [[1, 1], [2, 0.6], [4, 0.35]] as const) {
+  for (const [mult, wgt] of [[1, 1], [2, 0.5], [3, 0.4], [4, 0.35]] as const) {
     const lag = period * mult;
     const l0 = Math.floor(lag), fr = lag - l0;
     for (let i = a; i + l0 + 1 < b; i++) {
@@ -227,7 +227,8 @@ function detectMeter(flux: Float64Array, low: Float64Array, hopSec: number, g: n
   // The eighth pulse: the FASTEST of the usual relations to the main beat
   // that still repeats strongly (a pulse also repeats at 2× its spacing,
   // so "strongest" alone would pick a slower one).
-  const cands = [3 * g, 2 * g, 1.5 * g].filter(e => e >= 100 && e <= 420).map(e => ({ e, v: L(fC, e) }));
+  // (The main beat itself can be the eighths when it's fast: 161 in 6/8.)
+  const cands = [3 * g, 2 * g, ...(g >= 120 ? [g] : [])].filter(e => e >= 100 && e <= 420).map(e => ({ e, v: L(fC, e) }));
   const top = Math.max(0, ...cands.map(c => c.v));
   const e = top > 0 ? cands.find(c => c.v >= top * 0.8)!.e : 0;
   // Grouping is judged on both the whole sound and the low end (kick, bass).
@@ -237,7 +238,7 @@ function detectMeter(flux: Float64Array, low: Float64Array, hopSec: number, g: n
     const three = grp(e / 3) + 0.5 * grp(e / 6);
     const two = grp(e / 2) + 0.5 * grp(e / 4);
     const beat = e / 3;
-    if (three > two * 1.1 && beat >= 40 && beat <= 110) {
+    if (three > two * 1.15 && beat >= 40 && beat <= 110) {
       // Two dotted-quarter beats per bar unless four group clearly better.
       return { beatBpm: beat, sig: grp(beat / 4) > grp(beat / 2) * 1.15 ? '12/8' : '6/8' };
     }
@@ -294,6 +295,18 @@ function bestPhase(flux: Float64Array, hopSec: number, start: number, end: numbe
   return best;
 }
 
+/** a minus its moving average (±half), negatives dropped. */
+function lift(a: Float64Array, half: number): Float64Array {
+  const n = a.length, out = new Float64Array(n);
+  const pre = new Float64Array(n + 1);
+  for (let i = 0; i < n; i++) pre[i + 1] = pre[i] + a[i];
+  for (let i = 0; i < n; i++) {
+    const lo = Math.max(0, i - half), hi = Math.min(n, i + half + 1);
+    out[i] = Math.max(0, a[i] - (pre[hi] - pre[lo]) / (hi - lo));
+  }
+  return out;
+}
+
 const median = (xs: number[]) => {
   const s = xs.slice().sort((a, b) => a - b);
   const m = Math.floor(s.length / 2);
@@ -305,9 +318,14 @@ const median = (xs: number[]) => {
  * at `offsetSec` in the song. Returns null when there's no clear beat.
  */
 export function analyzeTempoMap(samples: Float32Array, rate: number, offsetSec = 0): TempoMap | null {
-  const oc = onsetCurve(samples, rate);
-  if (!oc) return null;
-  const { flux, hopSec, lead } = oc;
+  const oc0 = onsetCurve(samples, rate);
+  if (!oc0) return null;
+  const { hopSec, lead } = oc0;
+  // Only what stands out from the moment around it: real music never goes
+  // quiet between hits, and without this every tempo scored about the same
+  // (the steady part swamped the comb), so 118 could come out 88.5.
+  const oc = { ...oc0, flux: lift(oc0.flux, Math.round(0.4 / hopSec)), low: lift(oc0.low, Math.round(0.4 / hopSec)) };
+  const flux = oc.flux;
   const nF = flux.length;
   // For placing beats (not for the tempo): low-band hits count extra, so the
   // grid sits on the kick / bass rather than on off-beat hi-hats or strums.
@@ -317,10 +335,12 @@ export function analyzeTempoMap(samples: Float32Array, rate: number, offsetSec =
   for (let i = 0; i < nF; i++) place[i] = fN[i] + 2 * lN[i];
   const toSec = (frame: number) => offsetSec + frame * hopSec + lead;
 
-  // 2. Main tempo, gently preferring 70–140 (where worship songs live).
+  // 2. Main tempo, gently preferring the middle (centre 110, wide): tuned on
+  // real recordings, where a narrow pull toward 100 picked 3/4 or 2/3 of
+  // the real tempo.
   let main: { bpm: number; score: number } | null = null;
   for (let bpm = 55; bpm <= 190; bpm += 0.5) {
-    const sc = combScore(flux, 0, nF, 60 / bpm / hopSec) * Math.exp(-0.5 * Math.pow(Math.log2(bpm / 100) / 0.6, 2));
+    const sc = combScore(flux, 0, nF, 60 / bpm / hopSec) * Math.exp(-0.5 * Math.pow(Math.log2(bpm / 110) / 0.9, 2));
     if (!main || sc > main.score) main = { bpm, score: sc };
   }
   if (!main || !(main.score > 0)) return null;
@@ -440,7 +460,9 @@ export function analyzeTempoMap(samples: Float32Array, rate: number, offsetSec =
     };
     for (const r of raw) {
       if (r.bpmEnd === undefined && Math.abs(r.bpm - mainB) <= mainB * 0.03) continue;
-      if (perBeat(r.aF, r.bF, r.bpm, r.bpmEnd) < perBeat(r.aF, r.bF, mainB) * 1.12) { r.bpm = mainB; r.bpmEnd = undefined; }
+      // A gradual change (a ritardando) needs less proof than a jump to a new tempo.
+      const need = r.bpmEnd !== undefined ? 1.04 : 1.12;
+      if (perBeat(r.aF, r.bF, r.bpm, r.bpmEnd) < perBeat(r.aF, r.bF, mainB) * need) { r.bpm = mainB; r.bpmEnd = undefined; }
     }
     mergeSteady();
   }
@@ -534,7 +556,7 @@ function markBars(sections: TempoSection[], sig: TimeSig, low: Float64Array, flu
   if (sig === '4/4' && beats.length >= 24) {
     // Beats in threes stand out clearly more than in twos / fours: 3/4.
     const p3 = pattern(3), p4 = pattern(4), p2 = pattern(2);
-    if (p3.lift > 0.05 * mean && p3.lift > 1.3 * Math.max(p4.lift, p2.lift, 0)) sig = '3/4';
+    if (p3.lift > 0.08 * mean && p3.lift > 1.6 * Math.max(p4.lift, p2.lift, 0)) sig = '3/4';
   }
   for (const x of sections) x.sig = sig;
   const per = beatsPerBar(sig);
