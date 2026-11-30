@@ -93,6 +93,11 @@ src/
 - Web Audio scheduling uses `ctx.currentTime` offsets, not reactive ticks. The renderer reads position every 100ms for UI but the underlying schedule is sample-accurate.
 - No tests are wired up yet.
 
+## Credits
+
+- Song tempo and time signature data: [GetSongBPM.com](https://getsongbpm.com) (used when a song isn't on MultiTracks).
+- Song keys, tempos and time signatures: [MultiTracks.com](https://www.multitracks.com).
+
 ## License
 
 Private. Not for distribution.
