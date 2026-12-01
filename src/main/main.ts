@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, dialog, protocol, shell, Tray, Menu, nativeImage } from 'electron';
+import { app, BrowserWindow, ipcMain, dialog, protocol, shell, Tray, Menu, nativeImage, clipboard } from 'electron';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as http from 'http';
@@ -824,6 +824,14 @@ function registerIpcHandlers() {
     }
   });
   ipcMain.on(IPC.DIAG_LOG_APPEND, (_e, line: unknown) => { if (typeof line === 'string') diag('window', line.slice(0, 2000)); });
+  ipcMain.handle(IPC.DIAG_LOG_COPY, async () => {
+    try {
+      const text = await fs.promises.readFile(diagLogPath(), 'utf8');
+      const lines = text.trimEnd().split('\n').slice(-300);
+      clipboard.writeText(lines.join('\n'));
+      return { ok: true, lines: lines.length };
+    } catch { return { ok: false }; }
+  });
   ipcMain.handle(IPC.DIAG_LOG_REVEAL, async () => {
     const p = diagLogPath();
     try { if (!fs.existsSync(p)) fs.writeFileSync(p, '', 'utf8'); shell.showItemInFolder(p); return { ok: true, path: p }; } catch { return { ok: false }; }
@@ -871,6 +879,9 @@ function registerIpcHandlers() {
   // Remote server bridge: renderer pushes runway state snapshots and main
   // broadcasts them to all WS clients. Also serves up the LAN URLs the
   // mobile remote should use.
+  ipcMain.handle(IPC.REMOTE_ART, async (_e, id: unknown, dataUrl: unknown) => {
+    if (typeof id === 'string' && typeof dataUrl === 'string') remoteServer?.setArt(id, dataUrl);
+  });
   ipcMain.handle(IPC.REMOTE_SNAPSHOT, async (_e, snap: RemoteSnapshot): Promise<void> => {
     remoteServer?.pushSnapshot(snap);
   });

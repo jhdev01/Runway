@@ -76,6 +76,7 @@ declare global {
       };
       remote: {
         pushSnapshot: (snap: unknown) => Promise<void>;
+        setArt?: (id: string, dataUrl: string) => Promise<void>;
         lanUrls: () => Promise<{ urls: string[]; port: number; status?: { listening: boolean; error?: string; phones: number; pageFound: boolean } }>;
         networkInterfaces: () => Promise<RemoteNetworkInterface[]>;
         onCommand: (callback: (cmd: { type: string; pct?: number; muted?: boolean; key?: string }) => void) => () => void;
@@ -122,6 +123,7 @@ declare global {
         revealTimingLog: () => Promise<{ ok: boolean; path?: string; reason?: string }>;
         appendDiagLog?: (line: string) => void;
         revealDiagLog?: () => Promise<{ ok: boolean; path?: string }>;
+        copyDiagLog?: () => Promise<{ ok: boolean; lines?: number }>;
         spotifyTimingTest: (track?: string) => Promise<{
           ok: boolean; reason?: string; track?: string;
           runs?: Array<{ rawErrorMs: number; correctedErrorMs: number; jitterMs: number; commandMs: number; samples: number; loadMs: number }>;

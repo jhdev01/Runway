@@ -2884,6 +2884,14 @@ function BackupSection() {
           <button className="btn-secondary" onClick={() => void window.runway.diagnostics.revealDiagLog?.()} title="Opens Runway's log file (crashes, freezes, errors). Send it along when reporting a problem.">
             Show log
           </button>
+          <button className="btn-secondary" onClick={async e => {
+            const b = e.currentTarget;
+            const r = await window.runway.diagnostics.copyDiagLog?.();
+            b.textContent = r?.ok ? 'Log copied: paste it to Claude' : 'Couldn’t copy the log';
+            window.setTimeout(() => { b.textContent = 'Copy log'; }, 3000);
+          }} title="Copies the last 300 lines of Runway's log so you can paste them in a message">
+            Copy log
+          </button>
         </div>
         <div className="settings-field-label" style={{ marginTop: 18 }}>
           Playlists + audio

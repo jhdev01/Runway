@@ -32,13 +32,30 @@ export function busy<T>(label: string, fn: () => T): T {
   }
 }
 
+// Lines are buffered and written in the background (twice a second), so
+// logging never makes the main process wait on the disk.
+let buf: string[] = [];
+let flushing = false;
+async function flush(): Promise<void> {
+  if (flushing || buf.length === 0 || !logPath) return;
+  flushing = true;
+  const lines = buf.join('');
+  buf = [];
+  try {
+    try { if ((await fs.promises.stat(logPath)).size > 3 * 1024 * 1024) await fs.promises.rename(logPath, logPath + '.1'); } catch { /* none yet */ }
+    await fs.promises.appendFile(logPath, lines);
+  } catch { /* disk full etc. */ }
+  flushing = false;
+}
 export function diag(level: string, ...args: unknown[]): void {
   if (!logPath) return;
   try {
-    try { if (fs.statSync(logPath).size > 3 * 1024 * 1024) fs.renameSync(logPath, logPath + '.1'); } catch { /* none yet */ }
     const text = args.map(a => (typeof a === 'string' ? a : util.inspect(a, { depth: 4, breakLength: 200 }))).join(' ');
-    fs.appendFileSync(logPath, `${stamp()} [${level}] ${text.slice(0, 4000)}\n`);
-  } catch { /* disk full etc. */ }
+    buf.push(`${stamp()} [${level}] ${text.slice(0, 4000)}\n`);
+    if (buf.length > 2000) buf.splice(0, buf.length - 2000);
+    // Crashes and exits are written straight away (the process may be going).
+    if (level === 'CRASH' || level === 'exit') { fs.appendFileSync(logPath, buf.join('')); buf = []; }
+  } catch { /* logging only */ }
 }
 
 /** Mirror console output into the log file and record crashes. Call once, early. */
@@ -50,6 +67,7 @@ export function installDiagLog(): void {
     const orig = console[level].bind(console);
     console[level] = (...args: unknown[]) => { orig(...args); diag(level, ...args); };
   }
+  setInterval(() => { void flush(); }, 500).unref();
   diag('start', `Runway ${app.getVersion()} on ${process.platform} ${process.arch}, Electron ${process.versions.electron}`);
   app.on('render-process-gone', (_e, _wc, details) => diag('CRASH', 'window process gone', details));
   app.on('child-process-gone', (_e, details) => diag('CRASH', 'helper process gone', details));

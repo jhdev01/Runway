@@ -553,6 +553,16 @@ export class RemoteServer {
   }
 
   /** Push a fresh snapshot to all connected clients. */
+  // Album art for the phone, by id: sent once when it changes (not inside
+  // every snapshot, which goes out 10 times a second).
+  private art = new Map<string, { mime: string; data: Buffer }>();
+  setArt(id: string, dataUrl: string): void {
+    const m = /^data:([^;,]+);base64,(.*)$/s.exec(dataUrl);
+    if (!m || !/^[a-z0-9]{1,40}$/.test(id)) return;
+    this.art.set(id, { mime: m[1], data: Buffer.from(m[2], 'base64') });
+    while (this.art.size > 30) this.art.delete(this.art.keys().next().value as string);
+  }
+
   pushSnapshot(snap: RemoteSnapshot): void {
     this.latestSnapshot = snap;
     if (!this.wss) return;
@@ -613,6 +623,14 @@ export class RemoteServer {
     }
     // Map "/" → /index.html. Refuse traversal.
     let urlPath = req.url.split('?')[0];
+    const artM = /^\/art\/([a-z0-9]{1,40})$/.exec(urlPath);
+    if (artM) {
+      const a = this.art.get(artM[1]);
+      if (!a) { res.writeHead(404); res.end(); return; }
+      res.writeHead(200, { 'Content-Type': a.mime, 'Cache-Control': 'max-age=86400' });
+      res.end(a.data);
+      return;
+    }
     if (urlPath === '/') urlPath = '/index.html';
     const safe = path.posix.normalize(urlPath).replace(/^(\.\.[\\/])+/g, '');
     const filePath = path.join(this.staticRoot, safe);

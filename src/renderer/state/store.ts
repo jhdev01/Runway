@@ -301,6 +301,7 @@ const unplayablePaths = new Set<string>();
 // ── Batched config saves (see saveConfig) ─────────────────────────────────
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 let saveWaiters: Array<() => void> = [];
+let firstPendingAt = 0;
 let saving: Promise<void> | null = null;
 async function flushSave(): Promise<void> {
   if (saving) { await saving; }
@@ -316,7 +317,7 @@ async function flushSave(): Promise<void> {
 }
 /** Write any pending settings now (closing the window). */
 export function flushConfigSave(): void {
-  if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; void flushSave(); }
+  if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; firstPendingAt = 0; void flushSave(); }
 }
 if (typeof window !== 'undefined') window.addEventListener('beforeunload', () => flushConfigSave());
 
@@ -539,7 +540,10 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
     return new Promise<void>(resolve => {
       saveWaiters.push(resolve);
       if (saveTimer) clearTimeout(saveTimer);
-      saveTimer = setTimeout(() => { saveTimer = null; void flushSave(); }, 800);
+      if (!firstPendingAt) firstPendingAt = Date.now();
+      // Never wait more than 3 s, even if changes keep coming.
+      const wait = Math.max(0, Math.min(800, firstPendingAt + 3000 - Date.now()));
+      saveTimer = setTimeout(() => { saveTimer = null; firstPendingAt = 0; void flushSave(); }, wait);
     });
   },
 

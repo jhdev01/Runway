@@ -20,6 +20,40 @@ interface EnginesContextValue {
 
 const EnginesContext = createContext<EnginesContextValue | null>(null);
 
+// ── Phone remote snapshot, kept small ──────────────────────────────────────
+// The snapshot goes to Runway's main process (and on to phones) 10 times a
+// second. Album art is often a whole embedded image (tens of KB each), and
+// a Spotify runway carries one per song: that was megabytes a second for
+// nothing. Embedded images are swapped for a short /art/<id> link (sent to
+// the phone server once); song lists lose their art (the phone shows only
+// the now-playing art).
+const artIds = new Map<string, string>();
+function artRef(url: string): string {
+  if (!url.startsWith('data:')) return url;
+  let id = artIds.get(url);
+  if (!id) {
+    id = (artIds.size + 1).toString(36) + Math.random().toString(36).slice(2, 8);
+    if (artIds.size > 40) artIds.clear();
+    artIds.set(url, id);
+    void window.runway?.remote?.setArt?.(id, url);
+  }
+  return `/art/${id}`;
+}
+function slimSnapshot<T>(snap: T): T {
+  const walk = (v: unknown, key: string, depth: number): unknown => {
+    if (typeof v === 'string') {
+      if (v.startsWith('data:')) return key === 'albumArtUrl' && depth <= 2 ? artRef(v) : undefined;
+      return v;
+    }
+    if (!v || typeof v !== 'object' || depth > 8) return v;
+    if (Array.isArray(v)) return v.map(x => walk(x, '', depth + 1));
+    const out: Record<string, unknown> = {};
+    for (const [k, x] of Object.entries(v as Record<string, unknown>)) out[k] = walk(x, k, depth + 1);
+    return out;
+  };
+  return walk(snap, '', 0) as T;
+}
+
 export function EnginesProvider({ children }: { children: React.ReactNode }) {
   const audioRef = useRef<AudioEngine | null>(null);
   const midiRef = useRef<MidiEngine | null>(null);
@@ -884,7 +918,7 @@ export function EnginesProvider({ children }: { children: React.ReactNode }) {
         action: e.matchedAction,
       }));
 
-      void window.runway.remote.pushSnapshot({
+      void window.runway.remote.pushSnapshot(slimSnapshot({
         activeService,
         runway,
         nowPlaying: nowPlayingOut,
@@ -904,7 +938,7 @@ export function EnginesProvider({ children }: { children: React.ReactNode }) {
         },
         recentMidi,
         serverTimeMs: Date.now(),
-      });
+      }));
     }, 100);
 
     // ---- Tray menu snapshot push ----

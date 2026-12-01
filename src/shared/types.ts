@@ -1158,6 +1158,7 @@ export const IPC = {
   PP_REQUEST: 'pp:request',
   PAD_FOLDER_SCAN: 'pad:folderScan',
   REMOTE_SNAPSHOT: 'remote:snapshot',
+  REMOTE_ART: 'remote:art',
   REMOTE_LAN_URLS: 'remote:lanUrls',
   REMOTE_COMMAND: 'remote:command',
   REMOTE_NETWORK_INTERFACES: 'remote:networkInterfaces',
@@ -1173,6 +1174,7 @@ export const IPC = {
   TIMING_LOG_REVEAL: 'timing:logReveal',
   DIAG_LOG_APPEND: 'diag:logAppend',
   DIAG_LOG_REVEAL: 'diag:logReveal',
+  DIAG_LOG_COPY: 'diag:logCopy',
   // Planning Center forwarded HTTPS GET (proxied through main for auth/CORS).
   PCO_REQUEST: 'pco:request',
   // Experimental: measure how precisely the Spotify desktop app can be

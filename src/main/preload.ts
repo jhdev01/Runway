@@ -27,6 +27,7 @@ const IPC = {
   PP_REQUEST: 'pp:request',
   PAD_FOLDER_SCAN: 'pad:folderScan',
   REMOTE_SNAPSHOT: 'remote:snapshot',
+  REMOTE_ART: 'remote:art',
   REMOTE_LAN_URLS: 'remote:lanUrls',
   REMOTE_COMMAND: 'remote:command',
   REMOTE_NETWORK_INTERFACES: 'remote:networkInterfaces',
@@ -48,6 +49,7 @@ const IPC = {
   TIMING_LOG_REVEAL: 'timing:logReveal',
   DIAG_LOG_APPEND: 'diag:logAppend',
   DIAG_LOG_REVEAL: 'diag:logReveal',
+  DIAG_LOG_COPY: 'diag:logCopy',
   PCO_REQUEST: 'pco:request',
   SPOTIFY_TIMING_TEST: 'spotify:timingTest',
   SPOTIFY_CONNECT: 'spotify:connect',
@@ -184,6 +186,7 @@ contextBridge.exposeInMainWorld('runway', {
   },
   remote: {
     pushSnapshot: (snap: unknown) => ipcRenderer.invoke(IPC.REMOTE_SNAPSHOT, snap),
+    setArt: (id: string, dataUrl: string) => ipcRenderer.invoke(IPC.REMOTE_ART, id, dataUrl),
     lanUrls: () => ipcRenderer.invoke(IPC.REMOTE_LAN_URLS),
     networkInterfaces: () => ipcRenderer.invoke(IPC.REMOTE_NETWORK_INTERFACES),
     onCommand: (callback: (cmd: { type: string; pct?: number; muted?: boolean; key?: string }) => void) => {
@@ -227,6 +230,7 @@ contextBridge.exposeInMainWorld('runway', {
     // Runway's own log (runway.log): crashes, stalls, errors.
     appendDiagLog: (line: string) => ipcRenderer.send(IPC.DIAG_LOG_APPEND, line),
     revealDiagLog: () => ipcRenderer.invoke(IPC.DIAG_LOG_REVEAL),
+    copyDiagLog: () => ipcRenderer.invoke(IPC.DIAG_LOG_COPY),
     // Experimental Spotify landing-precision test (macOS only).
     spotifyTimingTest: (track?: string) => ipcRenderer.invoke(IPC.SPOTIFY_TIMING_TEST, track),
   },
