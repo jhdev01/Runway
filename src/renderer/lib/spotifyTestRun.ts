@@ -194,6 +194,36 @@ export function planSpotifyRun(
   return segs;
 }
 
+/**
+ * Pauses Spotify, then puts its volume back for the operator. The volume is
+ * set through a fast lane that's quicker than the pause, so putting it back
+ * straight away could land while Spotify is still playing: a blip of music
+ * at full volume after a stop. Wait until Spotify says it has paused (and a
+ * moment more) first.
+ */
+export async function pauseThenRestoreVolume(
+  cmd: (c: SpotifyPlayerCommand) => Promise<SpotifyPlayerReply>,
+  volume: number,
+): Promise<void> {
+  const pausedWithin = async (ms: number) => {
+    const t0 = Date.now();
+    while (Date.now() - t0 < ms) {
+      const st = await cmd({ op: 'state' });
+      if (st.ok && st.playerState !== 'playing') return true;
+      await sleep(100);
+    }
+    return false;
+  };
+  await cmd({ op: 'pause' });
+  if (!(await pausedWithin(1500))) {
+    console.log('[spotify] still playing after pause; pausing again');
+    await cmd({ op: 'pause' });
+    await pausedWithin(1000);
+  }
+  await sleep(250);
+  await cmd({ op: 'volume', volume });
+}
+
 /** Moves the jump aim by a learned offset (ms), in small capped steps. */
 function learnAim(aim: number, offMs: number): number {
   const step = Math.max(-AIM_STEP_MAX_SEC, Math.min(AIM_STEP_MAX_SEC, offMs / 1000));
@@ -307,8 +337,11 @@ export class SpotifyTestRunner {
   isActive(): boolean { return this.state.status === 'running'; }
 
   private async cmd(c: SpotifyPlayerCommand): Promise<SpotifyPlayerReply> {
+    if (c.op === 'volume') this.actualVolume = c.volume;
     return window.runway.spotify.player(c);
   }
+  /** The volume last sent to Spotify (what it's really at), for stop's fade. */
+  private actualVolume = 0;
 
   async start(opts: {
     tracks: SpotifyPlaylistTrack[];
@@ -706,8 +739,10 @@ export class SpotifyTestRunner {
     if (!live()) return;
     await this.cmd({ op: 'volume', volume: 0 });
     await sleep(this.plan[this.plan.length - 1].stopAt - Date.now());
-    await this.cmd({ op: 'pause' });
-    await this.cmd({ op: 'volume', volume: this.originalVolume });
+    // Stopped meanwhile: stop() pauses and puts the volume back itself.
+    if (!live()) return;
+    await pauseThenRestoreVolume(c => this.cmd(c), this.originalVolume);
+    if (!live()) return;
     const landingErrorMs = landing.length ? Math.round(median(landing)) : null;
     console.log('[spotify] landed', { landingErrorMs, readings: landing.length });
     this.set({
@@ -722,8 +757,7 @@ export class SpotifyTestRunner {
   private async silence(): Promise<void> {
     try {
       await this.cmd({ op: 'volume', volume: 0 });
-      await this.cmd({ op: 'pause' });
-      await this.cmd({ op: 'volume', volume: this.originalVolume });
+      await pauseThenRestoreVolume(c => this.cmd(c), this.originalVolume);
     } catch { /* best effort */ }
   }
 
@@ -740,9 +774,10 @@ export class SpotifyTestRunner {
     this.runId++;
     this.stopping = (async () => {
       if (wasRunning) {
-        // Fade from wherever Spotify is now (it may already be pulled down
-        // by Fade to Pad), never back up from full.
-        const v = Math.round(this.lastSentVolume * this.manualGain);
+        // Fade from wherever Spotify really is now (pulled down by Fade to
+        // Pad, or already silent between songs / after the last one), never
+        // back up from full.
+        const v = this.actualVolume;
         await glideSpotifyVolume(vol => this.cmd({ op: 'volume', volume: vol }), v, 0, fadeSec);
         await this.silence();
       }

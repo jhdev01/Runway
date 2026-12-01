@@ -6,7 +6,7 @@
  */
 
 import type { SpotifyPlayerCommand, SpotifyPlayerReply } from '@shared/types';
-import { glideSpotifyVolume } from './spotifyTestRun';
+import { glideSpotifyVolume, pauseThenRestoreVolume } from './spotifyTestRun';
 
 const sleep = (ms: number) => new Promise<void>(r => setTimeout(r, Math.max(0, ms)));
 const LOAD_TIMEOUT_MS = 6000;
@@ -134,8 +134,7 @@ class SpotifyFreePlayer {
       const cur = await this.cmd({ op: 'state' });
       const from = cur.ok && cur.volume !== undefined ? cur.volume : this.volume;
       await glideSpotifyVolume(v => this.cmd({ op: 'volume', volume: v }), from, 0, fadeSec);
-      await this.cmd({ op: 'pause' });
-      await this.cmd({ op: 'volume', volume: this.volume });
+      await pauseThenRestoreVolume(c => this.cmd(c), this.volume);
       this.set({ active: false, now: null });
     })();
     try { await this.stopping; } finally { this.stopping = null; }
