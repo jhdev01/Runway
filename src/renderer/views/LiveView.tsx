@@ -722,6 +722,7 @@ export function LiveView() {
     if (currentRunway && !currentRunway.serviceId && !currentRunway.isPostService) return;
 
     let cancelled = false;
+    let retryId = 0;
     const doArm = async () => {
       if (cancelled) return;
       // Re-check the guards at FIRE time, not just when the deferred
@@ -733,6 +734,18 @@ export function LiveView() {
       // decoding — the root of the "two songs at once, runway shows one"
       // incident.
       const live = useAppStore.getState();
+      // An Arm playlist / Change playlist action is switching the music right
+      // now (the runway is empty for a moment while the old music fades):
+      // it arms the service itself. Arming here too raced it, and when this
+      // one finished last the action's "music to fill" was replaced by an
+      // ordinary arm that waits for the normal start time (silence).
+      // Looked at again once it's done, in case the action couldn't arm.
+      if (controller.isActionSwapInFlight()) {
+        console.log('[autoArm] waiting: an Arm / Change playlist action is switching the music');
+        window.clearTimeout(retryId);
+        retryId = window.setTimeout(() => { void doArm(); }, 1000);
+        return;
+      }
       if (live.currentRunway?.serviceId === activeService.id) return; // already armed
       if (live.currentRunway && !live.currentRunway.serviceId && !live.currentRunway.isPostService) return; // operator-launched Quick Play/Test
       // armService overwrites currentRunway directly, but the audio
@@ -774,11 +787,11 @@ export function LiveView() {
     if (audibleNow && musicFireMs > Date.now()) {
       const delay = Math.max(0, musicFireMs - Date.now());
       const id = window.setTimeout(() => { void doArm(); }, delay);
-      return () => { cancelled = true; window.clearTimeout(id); };
+      return () => { cancelled = true; window.clearTimeout(id); window.clearTimeout(retryId); };
     }
 
     void doArm();
-    return () => { cancelled = true; };
+    return () => { cancelled = true; window.clearTimeout(retryId); };
     // currentRunway included so the effect re-runs when audio
     // starts/ends and re-evaluates whether to arm now or defer.
     // eslint-disable-next-line react-hooks/exhaustive-deps

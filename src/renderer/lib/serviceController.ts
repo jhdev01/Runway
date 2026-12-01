@@ -991,6 +991,14 @@ export class ServiceController {
    */
   /** An Arm playlist / Change playlist action that is still switching the music. */
   private actionSwapInFlight: Promise<void> | null = null;
+  /**
+   * True while an Arm playlist / Change playlist action is switching the
+   * music. Live's auto-arm stays out of the way meanwhile: the runway is
+   * briefly empty while the old music (e.g. a Spotify post-service) fades
+   * out, and an ordinary arm landing then would replace the action's
+   * "music to fill" runway with one that waits for the normal start time.
+   */
+  isActionSwapInFlight(): boolean { return this.actionSwapInFlight !== null; }
 
   async startMusicEarly(): Promise<{ ok: boolean; reason?: string }> {
     // An Arm playlist / Change playlist action firing at the same moment
